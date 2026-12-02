@@ -116,7 +116,7 @@ class OfficialDshBrowserTests(unittest.TestCase):
                         expect(frame.locator('#workspace-select')).to_be_visible()
                         frame.locator('#family').select_option('physics')
                         frame.locator('#new').click()
-                        expect(frame.locator('#chapters')).to_contain_text('推导与数值解交叉核对')
+                        expect(frame.get_by_role('textbox',name='章节 2 名称')).to_have_value('赋格：推导与数值解交叉核对')
                         expect(frame.locator('#deployment option[value=serverless]')).to_have_count(0)
                         frame.locator('#example').click()
                         expect(frame.locator('#task')).to_have_value('Improve sorted search while retaining first-match semantics')
