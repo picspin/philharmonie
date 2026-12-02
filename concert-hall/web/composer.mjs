@@ -12,3 +12,73 @@ export function chapter(index, research=false) {
 export function fresh(research=false) {
   return {schema_version:2,task:{id:'task-'+Date.now(),summary:research?'以可复现指标逐轮改进候选':'实现任务目标并验证契约',context:{deployment:'local',architecture:[],taste:['small verified changes',research?'ai4science':'coding']}},score:{id:'score-'+Date.now(),revision:'1',chapters:[chapter(1,research)]},chairs:{violin:{section:'violin_1',executor:'agent',allowed_toolsets:['terminal','file'],isolation:'shared',hall:'hermes'},snare:{section:'snare_drum',executor:'command',allowed_toolsets:['terminal','file'],isolation:'shared'}},ground_bass:['SPEC.md'],budget:{max_wall_sec:3600},parallelism:4};
 }
+
+const codingDeployments = [['local','本地应用'],['serverless','Serverless'],['services','服务集群']];
+const researchDeployments = [['local','本地实验'],['batch','批处理 / HPC'],['accelerated','加速计算节点']];
+export const taskPresets = {
+  feature:{label:'功能开发 · 弦乐四重奏',deployments:codingDeployments,architectures:architectureChoices,chapters:[
+    ['Contract','定主题：明确需求、接口与验收条件','viola','Define a narrow acceptance contract and compatibility expectations.'],
+    ['Development','发展部：小步实现','violin','Implement one reviewable slice at a time. Declare the affected files and verify the acceptance contract.'],
+    ['Counterpoint','对位：独立代码评审','review','Review the implementation against the original contract. Report concrete regressions and missing tests.'],
+    ['Cadence','终止式：验收回归','cello','Check the review findings against the evidence. Report what is still open before acceptance.'],
+  ]},
+  hotfix:{label:'热修复 · 紧急序曲',deployments:codingDeployments,architectures:architectureChoices,chapters:[
+    ['Reproduce','复现：锁定故障与影响','oboe','Record the failure, affected versions and the smallest reproducible case.'],
+    ['Patch','局部修补与回滚','violin','Apply the smallest compatibility-preserving fix. State a rollback path.'],
+    ['Regression','回归检查与回滚评审','review','Check the repro and neighboring regressions. Verify the rollback instructions.'],
+  ]},
+  exploration:{label:'通用科研探索 · 交响曲',deployments:researchDeployments,architectures:[['reproducible','可复现实验'],['hypothesis-ensemble','多假设对照']],chapters:[
+    ['Literature','慢乐章：文献与开放问题','cello','Summarize user-supplied sources and separate established evidence from conjecture.'],
+    ['Fugue','赋格：交叉检验假设','review','Compare independent explanations, counterexamples and held-out evidence.'],
+    ['Synthesis','齐奏：证据与结论','organ','Summarize the strength of the evidence and explicit limits of the conclusion.'],
+  ]},
+  materials:{label:'材料研究 · 多尺度变奏',deployments:researchDeployments,architectures:[['surrogate','代理模型'],['multiscale','多尺度模拟'],['uncertainty','不确定性量化']],chapters:[
+    ['Literature','慢乐章：材料体系与数据质量','cello','Review supplied data for a non-hazardous materials benchmark, units, coverage and known sources of bias.'],
+    ['Benchmark','变奏：代理模型与参考计算','violin','Compare models on the supplied benign materials benchmark. Record holdouts and uncertainty.'],
+    ['Review','对位：跨体系泛化复核','review','Check leakage, reference agreement and out-of-distribution behavior.'],
+  ]},
+  physics:{label:'物理研究 · 假设赋格',deployments:researchDeployments,architectures:[['simulation','数值模拟'],['symbolic','符号推导'],['conservation','守恒与对称约束']],chapters:[
+    ['Hypotheses','主题：假设、量纲与不变量','oboe','Specify competing explanations for the supplied benign physics benchmark. State units and invariants.'],
+    ['Crosscheck','赋格：推导与数值解交叉核对','violin','Compare analytic limiting cases with numerical benchmark results. Check convergence.'],
+    ['Synthesis','终章：误差与结论边界','organ','Report uncertainty, violated assumptions and reproducibility limits.'],
+  ]},
+  clinical_evidence:{label:'临床证据综述 · 慢板与同行复核',deployments:[['local','本地证据库'],['curated-offline','离线审阅环境']],architectures:[['evidence-table','结构化证据表'],['independent-review','独立双审']],chapters:[
+    ['Protocol','序章：综述问题与纳入条件','oboe','Define a literature-review question and inclusion criteria for the supplied public literature.'],
+    ['Evidence','慢乐章：证据提取与偏倚评估','cello','Extract study design and reported limitations from supplied publications. Use non-identifiable material only.'],
+    ['PeerReview','视奏：独立核对引文和偏倚','review','Audit extraction and conflicts between sources. Note evidence gaps.'],
+    ['Synthesis','终章：证据等级与不确定性','organ','Summarize the published evidence and limitations for human review.'],
+  ]},
+};
+
+const sectionFor={viola:'viola',oboe:'oboe',violin:'violin_1',review:'violin_2',cello:'cello',organ:'organ'};
+export function presetProgram(id) {
+  if(!Object.hasOwn(taskPresets,id))throw Error('Unknown task preset');
+  const preset=taskPresets[id];
+  const program=fresh();
+  program.task.summary=preset.label;
+  program.task.context={preset:id,deployment:preset.deployments[0][0],architecture:[],taste:[]};
+  program.chairs={};
+  const directory=`.philharmonie/${program.task.id}`;
+  let inputs=[];
+  const part=(key,seat,prompt)=>{
+    const section=sectionFor[seat];
+    const terminal=id!=='clinical_evidence'&&['violin','review'].includes(seat);
+    program.chairs[seat]={section,executor:'agent',allowed_toolsets:terminal?['terminal','file']:['file'],isolation:'shared',hall:'hermes'};
+    const report=`${directory}/${key}.md`;
+    const read=inputs.length?`Read the previous chapter's evidence: ${inputs.join(', ')}. `:'';
+    return movement(key,seat,{
+      prompt:`${read}${prompt} Save the result in ${report}. Create the report directory if needed.`,
+      writes:[report],outputs:[report],
+    });
+  };
+  program.score.chapters=preset.chapters.map(([key,name,seat,prompt],index)=>{
+    const chapterId=key.toLowerCase();
+    let body=part(chapterId,seat,prompt);
+    if(id==='exploration'&&key==='Fugue'){
+      body={kind:'sequence',id:chapterId,children:[body,part('alternative','organ','Check plausible alternative explanations separately using the same evidence. Document counterexamples and data that could distinguish the alternatives.')]};
+    }
+    inputs=body.children?body.children.flatMap(node=>node.outputs):body.outputs;
+    return {id:chapterId,name,form:'custom',depends_on:index?[preset.chapters[index-1][0].toLowerCase()]:[],body};
+  });
+  return program;
+}

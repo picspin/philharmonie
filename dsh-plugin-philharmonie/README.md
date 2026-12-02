@@ -49,17 +49,23 @@ Before booting, create an owner-controlled overlay `philharmonie.local.yml`:
 - id: philharmonie
   config:
     state: /absolute/path/outside-task/philharmonie-state
-    demo: true
 ```
 
 ```bash
 dsh --profile web --patch /absolute/path/philharmonie.local.yml --no-open
 ```
 
-The bundle's placeholder state path deliberately refuses activation until
-configured. For a real task, replace the complete config with `root` and `state`
-absolute paths (state must be outside the task root), omit `demo`, and optionally
-set `registry`, `python`, and `modelBindings`.
+With `state` configured, the Hall uses DSH's registered local Workspaces. Open
+from a Workspace's Session to use that root. The global Hall selects the only
+registered Workspace automatically or shows the picker when there are several.
+The state directory must sit outside the selected root. Each canonical root
+has independent Hall bindings, scores and journals. The browser sends a
+Workspace identity and the DSH host resolves the directory.
+
+Add `demo: true` for the packaged offline example, or use a fixed `root` for an
+existing single-root profile. Existing fixed-root and demo histories remain in
+the original state directory. Workspace mode creates a separate state namespace.
+You can also set `registry`, `python`, and `modelBindings`:
 
 ```yaml
 - id: philharmonie
@@ -195,3 +201,21 @@ receipt is available, use the existing CLI reconciliation procedure in the
 [runner guide](../references/composite-runner.md). Finish or recover runs with
 their original runtime before upgrading when its fingerprint differs. Historical
 logs remain readable and incomplete evidence is shown as unknown.
+
+
+## Task templates
+
+Choose a task template, then click **新曲谱**. Feature development follows a
+string quartet with a contract, implementation, independent counterpoint review
+and acceptance. Hotfixes start from a reproducer and include rollback review.
+Research templates provide different chapters and architecture choices for
+general exploration, materials benchmarks, physics benchmarks and clinical
+literature evidence. Each chapter records a named Markdown artifact below
+`.philharmonie/<task-id>/` for the next chapter. The two exploration reviews
+produce separately named reports before the concluding movement. The Bach
+metrics template remains available independently.
+
+Deployment and architecture choices become context for the Hall adapters. They
+do not provision infrastructure. Before running an agent draft, configure the
+model registry and set the protected files, write manifests and verification
+commands for the specific repository. The defaults assume a `SPEC.md` contract.

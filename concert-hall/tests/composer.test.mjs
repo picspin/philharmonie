@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {fresh,chapter,architectureChoices,esc,clone} from '../web/composer.mjs';
+import {fresh,chapter,architectureChoices,esc,clone,taskPresets,presetProgram} from '../web/composer.mjs';
 const root=fileURLToPath(new URL('../../',import.meta.url));
 function compile(program) {
   const result=spawnSync('python3',['-c',"import sys,json;sys.path.insert(0,'scripts');from compile_score import compile_program;print(json.dumps(compile_program(json.loads(sys.argv[1]),draft=True)))",JSON.stringify(program)],{cwd:root,timeout:5000,encoding:'utf8'});
@@ -30,4 +30,22 @@ test('Independent template copies do not share mutable candidate manifests',()=>
 });
 test('User-controlled graph and event text is escaped for text and attribute contexts',()=>{
   const escaped=esc('<img src=x onerror="alert(1)"> & \'');assert.equal(escaped,'&lt;img src=x onerror=&quot;alert(1)&quot;&gt; &amp; &#39;');
+});
+
+test('task presets compile to distinct ordered chapters and preserve their context',()=>{
+  const expected={feature:['contract','development','counterpoint','cadence'],hotfix:['reproduce','patch','regression'],exploration:['literature','fugue','synthesis'],materials:['literature','benchmark','review'],physics:['hypotheses','crosscheck','synthesis'],clinical_evidence:['protocol','evidence','peerreview','synthesis']};
+  for(const [id,chapters] of Object.entries(expected)){
+    const plan=compile(presetProgram(id));
+    assert.deepEqual(plan.chapters.map(chapter=>chapter.id),chapters);
+    assert.equal(plan.source.task.context.preset,id);
+    assert.equal(plan.ready,false);
+  }
+  const exploration=presetProgram('exploration');
+  const branches=exploration.score.chapters[1].body.children;
+  assert.equal(branches.length,2);
+  assert.notEqual(branches[0].outputs[0],branches[1].outputs[0]);
+  assert.ok(branches.every(step=>exploration.score.chapters[2].body.prompt.includes(step.outputs[0])));
+  assert.deepEqual(Object.values(presetProgram('feature').chairs).map(chair=>chair.section),['viola','violin_1','violin_2','cello']);
+  assert.ok(taskPresets.physics.deployments.some(([id])=>id==='batch'));
+  assert.ok(!taskPresets.clinical_evidence.deployments.some(([id])=>id==='serverless'));
 });

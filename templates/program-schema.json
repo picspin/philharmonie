@@ -21,6 +21,9 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "preset": {
+              "enum": ["feature", "hotfix", "exploration", "materials", "physics", "clinical_evidence"]
+            },
             "deployment": {
               "type": "string",
               "pattern": "\\S"
