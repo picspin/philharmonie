@@ -1,0 +1,112 @@
+{
+  "schema_version": 2,
+  "task": {
+    "id": "causal-spring",
+    "summary": "Synthetic spring: distinguish two local causal models",
+    "context": {
+      "preset": "physics",
+      "deployment": "local",
+      "architecture": [
+        "conservation"
+      ],
+      "taste": [
+        "ai4science"
+      ]
+    }
+  },
+  "score": {
+    "id": "causal-spring",
+    "revision": "1",
+    "chapters": [
+      {
+        "id": "design",
+        "name": "局部机理：选择可区分的干预",
+        "form": "custom",
+        "depends_on": [],
+        "body": {
+          "kind": "movement",
+          "id": "design",
+          "chair": "snare",
+          "argv": [
+            "python3",
+            "study.py",
+            "design"
+          ],
+          "writes": [],
+          "outputs": [
+            "design.json"
+          ],
+          "timeout_sec": 10
+        }
+      },
+      {
+        "id": "review",
+        "name": "硬验证：核对独立的合成观测",
+        "form": "custom",
+        "depends_on": [
+          "design"
+        ],
+        "body": {
+          "kind": "movement",
+          "id": "review",
+          "chair": "snare",
+          "argv": [
+            "python3",
+            "study.py",
+            "review"
+          ],
+          "writes": [
+            "evidence.json"
+          ],
+          "outputs": [
+            "evidence.json"
+          ],
+          "timeout_sec": 10,
+          "verify_rung": "unit"
+        }
+      },
+      {
+        "id": "conclude",
+        "name": "终章：报告适用范围",
+        "form": "custom",
+        "depends_on": [
+          "review"
+        ],
+        "body": {
+          "kind": "movement",
+          "id": "conclude",
+          "chair": "snare",
+          "argv": [
+            "python3",
+            "study.py",
+            "conclude"
+          ],
+          "writes": [],
+          "outputs": [
+            "conclusion.md"
+          ],
+          "timeout_sec": 10
+        }
+      }
+    ]
+  },
+  "chairs": {
+    "snare": {
+      "section": "snare_drum",
+      "executor": "command",
+      "allowed_toolsets": [
+        "terminal",
+        "file"
+      ],
+      "isolation": "shared"
+    }
+  },
+  "ground_bass": [
+    "study.py",
+    "reading.json"
+  ],
+  "budget": {
+    "max_wall_sec": 60
+  },
+  "parallelism": 1
+}
