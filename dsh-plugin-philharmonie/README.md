@@ -219,3 +219,8 @@ Deployment and architecture choices become context for the Hall adapters. They
 do not provision infrastructure. Before running an agent draft, configure the
 model registry and set the protected files, write manifests and verification
 commands for the specific repository. The defaults assume a `SPEC.md` contract.
+
+The synthetic spring benchmark exercises a fixed local mechanism, a proposed
+intervention, an independent recorded measurement, and a Snare gate before the
+conclusion. Import the provided score into a registered Workspace to inspect
+the resulting plan, evidence and decision in the Hall. See [the example](../examples/causal-spring/README.md).
