@@ -63,9 +63,9 @@ class OfficialDshBrowserTests(unittest.TestCase):
             # The installed profile owns editable settings. Keep its Hall
             # configuration in that profile, not a final CLI override layer.
             profile_patch=Path(env['DSH_HOME'])/'profiles/web/cordis.patch.yml'
-            profile_patch.write_text('- id: philharmonie\n  config:\n    state: '+json.dumps(str(base/'hall-state'))+'\n    demo: true\n')
+            profile_patch.write_text('- id: philharmonie\n  config:\n    state: '+json.dumps(str(base/'hall-state'))+'\n')
             native_root=base/'native-workspace'
-            native_root.mkdir()
+            shutil.copytree(REPO/'examples/bach-search',native_root)
             subprocess.run(['node',str(REPO/'dsh-plugin-philharmonie/tests/seed-native-sessions.mjs'),str(Path(env['DSH_HOME'])/'sessions'),str(native_root)],env=dict(env,DSH_BIN=binary),check=True,timeout=60)
             with socket.socket() as sock:
                 sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
@@ -112,7 +112,14 @@ class OfficialDshBrowserTests(unittest.TestCase):
                         expect(entry).to_be_visible(timeout=60000)
                         click_with_native_setup(page,entry,artifacts,dismissed_dialogs)
                         frame=page.frame_locator('iframe[title="Philharmonie Concert Hall"]')
-                        expect(frame.locator('#task')).to_have_value('Improve sorted search while retaining first-match semantics',timeout=30000)
+                        expect(frame.locator('#root')).to_contain_text(str(native_root),timeout=30000)
+                        expect(frame.locator('#workspace-select')).to_be_visible()
+                        frame.locator('#family').select_option('physics')
+                        frame.locator('#new').click()
+                        expect(frame.locator('#chapters')).to_contain_text('推导与数值解交叉核对')
+                        expect(frame.locator('#deployment option[value=serverless]')).to_have_count(0)
+                        frame.locator('#example').click()
+                        expect(frame.locator('#task')).to_have_value('Improve sorted search while retaining first-match semantics')
                         expect(frame.locator('#sound-toggle')).to_have_attribute('aria-pressed','false')
                         frame.locator('#sound-toggle').click()
                         expect(frame.locator('#sound-toggle')).to_have_attribute('aria-pressed','true')
@@ -124,6 +131,7 @@ class OfficialDshBrowserTests(unittest.TestCase):
                         expect(frame.locator('.decision.keep')).to_have_count(2)
                         expect(frame.locator('.decision.crash')).to_have_count(1)
                         expect(frame.locator('.decision.discard')).to_have_count(1)
+                        self.assertEqual(json.loads((native_root/'metric.json').read_text())['comparisons'],11)
                         page.screenshot(path=str(artifacts/'dsh-panel-desktop.png'),full_page=True)
                         page.get_by_role('button',name='返回 DSH 会话',exact=True).click()
                         def open_session(suffix):
@@ -140,12 +148,15 @@ class OfficialDshBrowserTests(unittest.TestCase):
                             return identity,row,header
                         # The global demo retained the winning candidate. Restore the
                         # disposable seed so the independent Session starts from the same baseline.
-                        shutil.copyfile(REPO/'examples/bach-search/candidate.py',base/'hall-state/demo-task/candidate.py')
+                        shutil.copyfile(REPO/'examples/bach-search/candidate.py',native_root/'candidate.py')
                         a,row_a,header_a=open_session('a')
                         expect(page.get_by_text('Inspect Bach task alpha.',exact=True)).to_be_visible()
                         expect(header_a).to_contain_text('未关联',timeout=15000)
                         header_a.click()
                         expect(frame.locator('#session-label')).to_contain_text(a)
+                        expect(frame.locator('#root')).to_contain_text(str(native_root))
+                        frame.locator('#example').click()
+                        expect(frame.locator('#task')).to_have_value('Improve sorted search while retaining first-match semantics')
                         program=json.loads(frame.locator('#source').input_value())
                         program['task']['id']='native-task-a'
                         program['task']['summary']='Native Session alpha Bach loop'

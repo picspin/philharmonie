@@ -1,9 +1,10 @@
 import {SoundDesk, RunMusic} from './sound.mjs';
-import {esc, architectureChoices, clone, chapter, fresh} from './composer.mjs';
+import {esc, architectureChoices, clone, chapter, fresh, taskPresets, presetProgram} from './composer.mjs';
 const $ = id => document.getElementById(id);
 const token = document.querySelector('meta[name="hall-token"]').content;
 const sound=new SoundDesk();
-const family=()=>program?.task.context?.taste?.includes('ai4science')?'ai4science':'coding';
+const taskFamily=task=>task?.context?.taste?.includes('ai4science')||['exploration','materials','physics','clinical_evidence'].includes(task?.context?.preset)?'ai4science':'coding';
+const family=()=>taskFamily(program?.task);
 const music=new RunMusic((cue,kind)=>sound.play(cue,kind));
 try{const saved=localStorage.getItem('philharmonie.sound.volume');if(saved!==null)sound.setVolume(Number(saved));}catch{/* Optional preference storage. */}
 $('sound-volume').value=String(Math.round(sound.volume/.35*100));
@@ -57,10 +58,18 @@ function adopt(p) {
 }
 function renderEditor() {
   $('task').value=program.task.summary;
-  $('deployment').value=context().deployment||'local';
+  const preset=taskPresets[context().preset];
+  const deployment=context().deployment||'local';
+  const choices=preset?.deployments||[['local','Local'],['serverless','Serverless'],['services','Services']];
+  $('deployment').replaceChildren(...choices.map(([key,label])=>new Option(label,key)));
+  if(!choices.some(([key])=>key===deployment))$('deployment').add(new Option(deployment,deployment));
+  $('deployment').value=deployment;
   $('taste').value=(context().taste||[]).join(', ');
-  $('family').value=(context().taste||[]).includes('ai4science')?'ai4science':'coding';
-  $('architectures').innerHTML=architectureChoices.map(([key,label])=>`<label class="chip"><input type="checkbox" value="${key}" ${context().architecture?.includes(key)?'checked':''}>${label}</label>`).join('');
+  $('family').replaceChildren(new Option('自由曲谱','custom'),new Option('通用指标优化 · Bach','bach'),...Object.entries(taskPresets).map(([id,p])=>new Option(p.label,id)));
+  $('family').value=context().preset||((context().taste||[]).includes('ai4science')?'bach':'custom');
+  const architectures=[...(preset?.architectures||architectureChoices)];
+  for(const key of context().architecture||[])if(!architectures.some(([known])=>known===key))architectures.push([key,key]);
+  $('architectures').innerHTML=architectures.map(([key,label])=>`<label class="chip"><input type="checkbox" value="${esc(key)}" ${context().architecture?.includes(key)?'checked':''}>${esc(label)}</label>`).join('');
   $('architectures').querySelectorAll('input').forEach(input=>input.onchange=()=>{context().architecture=[...$('architectures').querySelectorAll(':checked')].map(x=>x.value);changed();});
   $('chapter-count').textContent=String(program.score.chapters.length).padStart(2,'0');
   $('chapters').innerHTML=program.score.chapters.map((c,i)=>`<article class="chapter"><span class="number">${String(i+1).padStart(2,'0')}</span><div><input aria-label="章节 ${i+1} 名称" data-name="${i}" value="${esc(c.name)}"><select data-form="${i}" aria-label="章节 ${i+1} 曲式">${Object.entries(forms).map(([id,label])=>`<option value="${id}" ${id===c.form?'selected':''}>${label}</option>`).join('')}${!forms[c.form]?`<option selected>${esc(c.form)}</option>`:''}</select><small>${esc(c.body.kind)} · ${esc(c.id)}${c.depends_on.length?' · after '+esc(c.depends_on.join(', ')):''}</small></div><button class="icon" data-remove="${i}" aria-label="删除章节 ${i+1}" ${program.score.chapters.length===1?'disabled':''}>×</button></article>`).join('');
@@ -137,7 +146,7 @@ async function library() {
   $('library').innerHTML=scores.length?scores.map((s,i)=>`<button data-score="${i}">${esc(s.program.task.summary)}<small>${esc(s.program.score.id)}</small></button>`).join(''):'<p class="muted">保存你的第一份曲谱。</p>';
   $('library').querySelectorAll('button').forEach(b=>b.onclick=()=>adopt(scores[+b.dataset.score].program));
 }
-const selectionKey=()=>`philharmonie.run.${config.sessionId||'global'}.${program.task.id}`;
+const selectionKey=()=>`philharmonie.run.${config.sessionId||'global'}.${config.workspaceId||'fixed'}.${program.task.id}`;
 async function refreshRuns() {
   const taskId=program.task.id;
   const allRuns=await api('runs');if(taskId!==program.task.id)return;
@@ -157,7 +166,7 @@ async function inspect() {
   runtime=run;renderRuntime();renderEvents();
   try{sessionStorage.setItem(selectionKey(),id);}catch{/* Storage is optional. */}
   const verdicts=new Map(run.progress.timeline.filter(step=>step.rung&&['passed','failed'].includes(step.status)).map(step=>[step.index,step.status]));
-  music.observe(id,{...run,events:run.events.map((event,index)=>verdicts.has(index)?{type:'hook_result',outcome:verdicts.get(index)==='passed'?'pass':'fail'}:event)},run.task.context?.taste?.includes('ai4science')?'ai4science':'coding');
+  music.observe(id,{...run,events:run.events.map((event,index)=>verdicts.has(index)?{type:'hook_result',outcome:verdicts.get(index)==='passed'?'pass':'fail'}:event)},taskFamily(run.task));
   runStatus=run.status;$('run-state').textContent=run.status;renderStart();
   $('run-note').textContent=run.error|| (run.status==='needs_reconciliation'?'有回执时可恢复并读取结果。无回执时，请先确认 worker 已停止，再使用 loop_runner.py reconcile --state <运行目录> --address <步骤地址> --note <证据> --confirm-stopped。':'运行 '+id+' · '+run.status);
   const decisions=run.events.filter(e=>e.type==='loop_decision');
@@ -185,9 +194,9 @@ $('bind-session').onclick=()=>action(async()=>{
 $('task').oninput=()=>{program.task.summary=$('task').value;changed();};
 $('deployment').onchange=()=>{context().deployment=$('deployment').value;changed();};
 $('taste').onchange=()=>{context().taste=[...new Set($('taste').value.split(',').map(s=>s.trim()).filter(Boolean))];changed();};
-$('family').onchange=()=>{const t=context().taste||[];context().taste=[...t.filter(x=>!['coding','ai4science'].includes(x)),$('family').value];changed();};
-$('new').onclick=()=>adopt(fresh($('family').value==='ai4science'));
-$('add').onclick=()=>{let n=program.score.chapters.length+1;while(program.score.chapters.some(c=>c.id==='chapter-'+n))n++;const c=chapter(n,$('family').value==='ai4science');c.depends_on=[program.score.chapters.at(-1).id];program.score.chapters.push(c);program.chairs.violin ||= fresh().chairs.violin;program.chairs.snare ||= fresh().chairs.snare;changed();renderEditor();renderRoster();};
+
+$('new').onclick=()=>{const preset=$('family').value;adopt(Object.hasOwn(taskPresets,preset)?presetProgram(preset):fresh(preset==='bach'));};
+$('add').onclick=()=>{let n=program.score.chapters.length+1;while(program.score.chapters.some(c=>c.id==='chapter-'+n))n++;const c=chapter(n,$('family').value==='bach');c.depends_on=[program.score.chapters.at(-1).id];program.score.chapters.push(c);program.chairs.violin ||= fresh().chairs.violin;program.chairs.snare ||= fresh().chairs.snare;changed();renderEditor();renderRoster();};
 $('source').oninput=()=>{sourceDirty=true;compiled=null;$('consent').checked=false;$('compile-result').textContent='有未应用的 JSON 编辑，请先应用。';renderGraph();renderStart();};
 $('apply').onclick=()=>action(async()=>{const p=JSON.parse($('source').value);await api('compile',{program:p});adopt(p);});
 $('compile').onclick=()=>action(compile);
@@ -198,11 +207,27 @@ $('start').onclick=()=>action(async()=>{if(!compiled?.ready||!$('consent').check
 for(const name of ['pause','resume','cancel'])$(name).onclick=()=>action(async()=>{await api('runs/'+runId,{action:name});await inspect();});
 $('runs').onchange=()=>{const selected=$('runs').value;resetRun();runId=selected;void action(refreshRuns);};
 async function boot() {
-  config=await api('config');$('mode').textContent=config.demo?'离线演示 · 真实本地执行':'本地任务目录';$('root').textContent='任务目录：'+config.root;
+  config=await api('config');
+  if(config.workspaces){
+    $('workspace-picker').hidden=false;
+    const picker=$('workspace-select');
+    picker.replaceChildren(new Option('选择 DSH Workspace',''),...config.workspaces.map(w=>new Option(w.label,w.id)));
+    picker.value=config.workspaceId||'';
+    picker.onchange=()=>{
+      const url=new URL(location.href);
+      if(picker.value)url.searchParams.set('workspaceId',picker.value);else url.searchParams.delete('workspaceId');
+      location.assign(url);
+    };
+    $('workspace-note').textContent=config.workspaces.length?'运行、曲谱和绑定按 Workspace 隔离。':'请先在 DSH 注册本地目录，并从对应 Workspace 的会话打开大厅。';
+  }
+  if(config.workspaceRequired){
+    $('mode').textContent='待选择 Workspace';$('hall-content').hidden=true;$('example').disabled=true;return;
+  }
+  $('mode').textContent=config.demo?'离线演示 · 真实本地执行':'本地任务目录';$('root').textContent='任务目录：'+config.root;
   $('session-binding').hidden=!config.embedded;
   $('session-label').textContent=config.sessionId?`DSH Session: ${config.sessionId}`:'从 DSH 会话头部打开大厅后，可显式关联任务。';
   $('bind-session').disabled=!config.sessionId;
-  adopt(config.binding?.program||(config.demo?await api('example'):fresh()));await library();await refreshRuns();
+  adopt(config.binding?.program||(config.demo?await api('example'):presetProgram('feature')));await library();await refreshRuns();
   setInterval(()=>{if(!busy)refreshRuns().catch(e=>error(e.message));},2000);
 }
 boot().catch(e=>error(e.message));
