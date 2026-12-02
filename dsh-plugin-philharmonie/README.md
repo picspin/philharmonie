@@ -210,7 +210,10 @@ string quartet with a contract, implementation, independent counterpoint review
 and acceptance. Hotfixes start from a reproducer and include rollback review.
 Research templates provide different chapters and architecture choices for
 general exploration, materials benchmarks, physics benchmarks and clinical
-literature evidence. The Bach metrics template remains available independently.
+literature evidence. Each chapter records a named Markdown artifact below
+`.philharmonie/<task-id>/` for the next chapter. The two exploration reviews
+produce separately named reports before the concluding movement. The Bach
+metrics template remains available independently.
 
 Deployment and architecture choices become context for the Hall adapters. They
 do not provision infrastructure. Before running an agent draft, configure the

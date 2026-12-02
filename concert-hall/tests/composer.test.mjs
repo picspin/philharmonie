@@ -40,6 +40,11 @@ test('task presets compile to distinct ordered chapters and preserve their conte
     assert.equal(plan.source.task.context.preset,id);
     assert.equal(plan.ready,false);
   }
+  const exploration=presetProgram('exploration');
+  const branches=exploration.score.chapters[1].body.children;
+  assert.equal(branches.length,2);
+  assert.notEqual(branches[0].outputs[0],branches[1].outputs[0]);
+  assert.ok(branches.every(step=>exploration.score.chapters[2].body.prompt.includes(step.outputs[0])));
   assert.deepEqual(Object.values(presetProgram('feature').chairs).map(chair=>chair.section),['viola','violin_1','violin_2','cello']);
   assert.ok(taskPresets.physics.deployments.some(([id])=>id==='batch'));
   assert.ok(!taskPresets.clinical_evidence.deployments.some(([id])=>id==='serverless'));

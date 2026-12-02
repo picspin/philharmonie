@@ -58,10 +58,27 @@ export function presetProgram(id) {
   program.task.summary=preset.label;
   program.task.context={preset:id,deployment:preset.deployments[0][0],architecture:[],taste:[]};
   program.chairs={};
-  program.score.chapters=preset.chapters.map(([key,name,seat,prompt],index)=>{
+  const directory=`.philharmonie/${program.task.id}`;
+  let inputs=[];
+  const part=(key,seat,prompt)=>{
     const section=sectionFor[seat];
-    program.chairs[seat]={section,executor:'agent',allowed_toolsets:['file',...(['violin','review'].includes(seat)?['terminal']:[])],isolation:'shared',hall:'hermes'};
-    return {id:key.toLowerCase(),name,form:'custom',depends_on:index?[preset.chapters[index-1][0].toLowerCase()]:[],body:movement(key.toLowerCase(),seat,{prompt})};
+    const terminal=id!=='clinical_evidence'&&['violin','review'].includes(seat);
+    program.chairs[seat]={section,executor:'agent',allowed_toolsets:terminal?['terminal','file']:['file'],isolation:'shared',hall:'hermes'};
+    const report=`${directory}/${key}.md`;
+    const read=inputs.length?`Read the previous chapter's evidence: ${inputs.join(', ')}. `:'';
+    return movement(key,seat,{
+      prompt:`${read}${prompt} Save the result in ${report}. Create the report directory if needed.`,
+      writes:[report],outputs:[report],
+    });
+  };
+  program.score.chapters=preset.chapters.map(([key,name,seat,prompt],index)=>{
+    const chapterId=key.toLowerCase();
+    let body=part(chapterId,seat,prompt);
+    if(id==='exploration'&&key==='Fugue'){
+      body={kind:'sequence',id:chapterId,children:[body,part('alternative','organ','Check plausible alternative explanations separately using the same evidence. Document counterexamples and data that could distinguish the alternatives.')]};
+    }
+    inputs=body.children?body.children.flatMap(node=>node.outputs):body.outputs;
+    return {id:chapterId,name,form:'custom',depends_on:index?[preset.chapters[index-1][0].toLowerCase()]:[],body};
   });
   return program;
 }
