@@ -99,6 +99,16 @@
                 },
                 "uniqueItems": true
               },
+              "when": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "chapter": {"type": "string"},
+                  "path": {"type": "string"},
+                  "equals": {"type": "boolean"}
+                },
+                "required": ["chapter", "path", "equals"]
+              },
               "context": {
                 "type": "object",
                 "additionalProperties": false,

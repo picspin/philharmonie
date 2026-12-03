@@ -87,7 +87,11 @@ class Runner:
                 self.metric_paths.add(node['metric']['path']);collect(node['baseline']);collect(node['body'])
             else:
                 for child in node.get('children',[]): collect(child)
-        for chapter in self.plan['chapters']: collect(chapter['body'])
+        self.gate_outputs = {}
+        for chapter in self.plan['chapters']:
+            collect(chapter['body'])
+            if condition := chapter.get('when'):
+                self.gate_outputs.setdefault(condition['chapter'], set()).add(condition['path'])
 
     @classmethod
     def create(cls,plan,root,state):
@@ -189,11 +193,20 @@ class Runner:
                     chapter_id = chapter['id']
                     key = 'chapter:' + chapter_id
                     phase = self.get(key)
+                    if phase in ('completed', 'skipped'):
+                        continue
                     if phase is None:
+                        try:
+                            reason = self.skip_reason(chapter)
+                        except StepFailure as error:
+                            self.put(key, 'blocked', dict(type='chapter_blocked', address=chapter_id, reason=str(error)))
+                            raise
+                        if reason:
+                            self.put(key, 'skipped', dict(type='chapter_skipped', address=chapter_id, reason=reason))
+                            continue
                         self.put(key, 'running', dict(type='chapter_started', address=chapter_id))
                     self.execute(chapter['body'],chapter_id,[],None,chapter)
-                    if phase != 'completed':
-                        self.put(key, 'completed', dict(type='chapter_completed', address=chapter_id))
+                    self.put(key, 'completed', dict(type='chapter_completed', address=chapter_id))
                 self.check_ground();self.put('status','completed',dict(type='run_completed'))
             except Halt as exc:
                 state={'pause':'paused','cancel':'cancelled','unknown':'needs_reconciliation'}[str(exc)]
@@ -205,6 +218,24 @@ class Runner:
                 except (OSError,StepFailure) as recovery:
                     self.put('error',str(exc)+'; rollback refused: '+str(recovery))
             return self.status()
+    def skip_reason(self, chapter):
+        for dependency in chapter['depends_on']:
+            if self.get('chapter:' + dependency) == 'skipped':
+                return f'prerequisite {dependency} was skipped'
+        condition = chapter.get('when')
+        if not condition:
+            return None
+        producer = self.get('step:' + condition['chapter']) or {}
+        output = producer.get('outputs', {}).get(condition['path'])
+        try:
+            receipt = json.loads(base64.b64decode(output['data']))
+            decision = receipt['continue']
+            if type(decision) is not bool:
+                raise ValueError('expected a boolean')
+        except (TypeError, KeyError, ValueError) as error:
+            raise StepFailure(f'invalid chapter condition for {chapter["id"]}: {error}') from error
+        return None if decision is condition['equals'] else f'condition from {condition["chapter"]} did not match'
+
     def restore_active_loops(self):
         # Outer best wins after all nested scopes; deepest first.
         with self.lock: rows=list(self.db.execute("SELECT key,value FROM kv WHERE key LIKE 'loop:%'"))
@@ -262,7 +293,8 @@ class Runner:
                     if previous and attempts>=node.get('max_attempts',1): raise StepFailure(previous.get('error','movement failed'))
                     self.gate()
                     for p in node['writes']+node['outputs']: self.path(p)
-                    for p in set(node['writes']+node['outputs']) & self.metric_paths:
+                    volatile_outputs = self.metric_paths | self.gate_outputs.get(address, set())
+                    for p in set(node['writes']+node['outputs']) & volatile_outputs:
                         self.path(p).unlink(missing_ok=True)
                     attempts+=1;execution_id=uuid.uuid4().hex;job_dir=self.state/'jobs'/execution_id;job_dir.mkdir(parents=True)
                     env=dict(PHIL_ROOT=str(self.root),PHIL_STATE=str(self.state),PHIL_RUN_ID=self.get('run_id'),PHIL_ITERATION=str(iterations[-1] if iterations else 0),PHIL_ITERATION_PATH=json.dumps(iterations),PHIL_BEST_METRIC=str(self.current_best(address)),MADA_SECTION=self.plan['chairs'][node['chair']]['section'])

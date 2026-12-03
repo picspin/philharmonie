@@ -169,6 +169,39 @@ class WorkbenchTests(unittest.TestCase):
         self.app.control(identity,'cancel')
         self.assertEqual(self.wait_run(identity)['status'],'cancelled')
 
+    def test_literature_gate_advances_for_new_doi_and_skips_duplicates(self):
+        example = module.REPO / 'examples/literature-digest'
+        program = module.read_json(example / 'program.json')
+        for filename in ('review.py', 'known.json', 'incoming.json'):
+            shutil.copyfile(example / filename, self.root / filename)
+        first = self.wait_run(self.app.start(program)['id'])
+        self.assertEqual(first['progress']['phases']['digest'], 'completed')
+        digest = self.root / 'digest.json'
+        self.assertEqual([row['doi'] for row in module.read_json(digest)], ['10.1038/s42254-026-00952-7'])
+        digest.unlink()
+        shutil.copyfile(self.root / 'incoming.json', self.root / 'known.json')
+        repeat = self.wait_run(self.app.start(program)['id'])
+        self.assertEqual(repeat['status'], 'completed')
+        self.assertEqual(repeat['progress']['phases']['digest'], 'skipped')
+        self.assertFalse(digest.exists())
+        self.assertEqual(len(module.read_json(self.root / 'review.json')['duplicates']), 2)
+
+    def test_condition_rejects_bad_boolean_and_never_consumes_stale_output(self):
+        example = module.REPO / 'examples/literature-digest'
+        program = module.read_json(example / 'program.json')
+        program['ground_bass'] = []
+        gate = program['score']['chapters'][0]['body']
+        gate['argv'] = ['python3', '-c', "from pathlib import Path; Path('review.json').write_text('{\"continue\":1}')"]
+        failed = self.wait_run(self.app.start(program)['id'])
+        self.assertEqual(failed['status'], 'failed')
+        self.assertEqual(failed['progress']['phases']['digest'], 'blocked')
+        gate['argv'] = ['python3', '-c', 'pass']
+        (self.root / 'review.json').write_text('{"continue":true}')
+        stale = self.wait_run(self.app.start(program)['id'])
+        self.assertEqual(stale['status'], 'failed')
+        self.assertFalse((self.root / 'review.json').exists())
+        self.assertFalse((self.root / 'digest.json').exists())
+
     def test_schedule_requires_consent_and_restarts_without_replaying_occurrences(self):
         self.program['schedule'] = {'interval_minutes': 1, 'max_runs': 2}
         plan = self.app.compile(self.program)

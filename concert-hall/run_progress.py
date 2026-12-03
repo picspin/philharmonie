@@ -33,12 +33,20 @@ def project_run(plan, events, status):
     last_chapter = None
     completed = set()
     started = set()
+    skipped = {}
+    blocked = set()
     for index, event in enumerate(events):
         kind = event.get('type')
         address = event.get('address')
         if kind == 'chapter_started':
             started.add(address)
             last_chapter = address
+        if kind == 'chapter_blocked':
+            blocked.add(address)
+            skipped[address] = event.get('reason')
+            last_chapter = address
+        if kind == 'chapter_skipped':
+            skipped[address] = event.get('reason')
         if kind == 'chapter_completed':
             completed.add(address)
         if kind == 'manual_reconciliation' and address in current:
@@ -78,7 +86,11 @@ def project_run(plan, events, status):
     phases = {}
     for chapter in plan['chapters']:
         identity = chapter['id']
-        if identity in completed or status == 'completed':
+        if identity in blocked:
+            phase = 'blocked'
+        elif identity in skipped:
+            phase = 'skipped'
+        elif identity in completed or status == 'completed':
             phase = 'completed'
         elif identity == chapter_id:
             phase = status if status in ('failed', 'paused', 'cancelled', 'needs_reconciliation') else 'running'
@@ -90,4 +102,4 @@ def project_run(plan, events, status):
             phase = 'queued'
         phases[identity] = phase
     return dict(chapter=chapter_name, chapter_id=chapter_id, active=len(active),
-                steps=list(current.values()), timeline=timeline, phases=phases)
+                steps=list(current.values()), timeline=timeline, phases=phases, skipped=skipped)

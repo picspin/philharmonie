@@ -264,3 +264,16 @@ The graph displays saved chapter transitions and their prerequisites.
 Unassigned sections appear under Tacet. The runner fingerprint changes in
 this release, so finish or recover active older runs with their pinned
 runtime before upgrading.
+
+
+Choose a boolean result from a direct prerequisite in the chapter editor, or set
+`"when": {"chapter": "review", "path": "review.json", "equals": true}`.
+The prerequisite must be a single command movement that declares the named
+output. The output must contain a JSON boolean under `continue`. The runner
+makes the decision from this run's recorded output. An unmatched condition
+skips that chapter and chapters requiring it. Invalid evidence blocks the
+run, with the reason shown in the graph. Independent branches can select the
+other boolean outcome.
+
+See the [literature digest example](../examples/literature-digest/README.md)
+for an offline check with real publisher metadata and a conditional digest.

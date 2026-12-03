@@ -191,6 +191,17 @@ def compile_program(program, registry=None, draft=False, *, adapters=None):
     for c in chapters:
         visit(c['id'])
         walk(c['body'])
+        condition = c.get('when')
+        if condition:
+            producer = condition['chapter']
+            if producer not in c['depends_on']:
+                raise ValueError('chapter condition requires a direct dependency')
+            gate = by_id[producer]['body']
+            path = safe_path(condition['path'])
+            if (gate['kind'] != 'movement' or gate['chair'] not in chairs
+                    or chairs[gate['chair']]['executor'] != 'command'
+                    or path not in gate['outputs']):
+                raise ValueError('chapter condition requires a declared output from one command movement')
         structure = kinds(c['body'])
         if c['form']=='rachmaninoff_climax' and not program.get('brass_cue','').strip():
             raise ValueError('climax form needs an explicit brass_cue')

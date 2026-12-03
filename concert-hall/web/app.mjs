@@ -57,6 +57,24 @@ function adopt(p) {
   program=clone(p);if(different)resetRun();changed();renderEditor();renderRoster();
   if(config)void refreshRuns().catch(e=>error(e.message));
 }
+function conditionOptions(chapter) {
+  return program.score.chapters.flatMap(upstream => {
+    const body = upstream.body;
+    if (!chapter.depends_on.includes(upstream.id) || body.kind !== 'movement'
+        || program.chairs[body.chair]?.executor !== 'command') return [];
+    return body.outputs.map(path => ({chapter:upstream.id,path}));
+  });
+}
+function conditionPicker(chapter,index) {
+  const options=conditionOptions(chapter);
+  if(!options.length)return '';
+  return `<label>继续条件<select data-condition="${index}" aria-label="章节 ${index+1} 继续条件">
+    <option value="">前置乐章完成后进入</option>
+    ${options.flatMap((option,i)=>[true,false].map(equals=>{
+      const selected=chapter.when?.chapter===option.chapter&&chapter.when.path===option.path&&chapter.when.equals===equals;
+      return `<option value="${i}:${equals}" ${selected?'selected':''}>${esc(option.chapter)} · ${esc(option.path)} · ${equals}</option>`;
+    })).join('')}</select></label>`;
+}
 function renderEditor() {
   $('task').value=program.task.summary;
   $('cadence-enabled').checked=Boolean(program.schedule);
@@ -76,10 +94,26 @@ function renderEditor() {
   $('architectures').innerHTML=architectures.map(([key,label])=>`<label class="chip"><input type="checkbox" value="${esc(key)}" ${context().architecture?.includes(key)?'checked':''}>${esc(label)}</label>`).join('');
   $('architectures').querySelectorAll('input').forEach(input=>input.onchange=()=>{context().architecture=[...$('architectures').querySelectorAll(':checked')].map(x=>x.value);changed();});
   $('chapter-count').textContent=String(program.score.chapters.length).padStart(2,'0');
-  $('chapters').innerHTML=program.score.chapters.map((c,i)=>`<article class="chapter"><span class="number">${String(i+1).padStart(2,'0')}</span><div><input aria-label="章节 ${i+1} 名称" data-name="${i}" value="${esc(c.name)}"><select data-form="${i}" aria-label="章节 ${i+1} 曲式">${Object.entries(forms).map(([id,label])=>`<option value="${id}" ${id===c.form?'selected':''}>${label}</option>`).join('')}${!forms[c.form]?`<option selected>${esc(c.form)}</option>`:''}</select><small>${esc(c.body.kind)} · ${esc(c.id)}${c.depends_on.length?' · after '+esc(c.depends_on.join(', ')):''}</small></div><button class="icon" data-remove="${i}" aria-label="删除章节 ${i+1}" ${program.score.chapters.length===1?'disabled':''}>×</button></article>`).join('');
+  $('chapters').innerHTML=program.score.chapters.map((c,i)=>`<article class="chapter"><span class="number">${String(i+1).padStart(2,'0')}</span><div><input aria-label="章节 ${i+1} 名称" data-name="${i}" value="${esc(c.name)}"><select data-form="${i}" aria-label="章节 ${i+1} 曲式">${Object.entries(forms).map(([id,label])=>`<option value="${id}" ${id===c.form?'selected':''}>${label}</option>`).join('')}${!forms[c.form]?`<option selected>${esc(c.form)}</option>`:''}</select><small>${esc(c.body.kind)} · ${esc(c.id)}${c.depends_on.length?' · after '+esc(c.depends_on.join(', ')):''}</small>${conditionPicker(c,i)}</div><button class="icon" data-remove="${i}" aria-label="删除章节 ${i+1}" ${program.score.chapters.length===1?'disabled':''}>×</button></article>`).join('');
   $('chapters').querySelectorAll('[data-name]').forEach(input=>input.oninput=()=>{program.score.chapters[+input.dataset.name].name=input.value;changed();});
   $('chapters').querySelectorAll('[data-form]').forEach(select=>select.onchange=()=>{program.score.chapters[+select.dataset.form].form=select.value;changed();});
-  $('chapters').querySelectorAll('[data-remove]').forEach(button=>button.onclick=()=>{const [removed]=program.score.chapters.splice(+button.dataset.remove,1);for(const c of program.score.chapters)c.depends_on=c.depends_on.filter(d=>d!==removed.id);changed();renderEditor();});
+  $('chapters').querySelectorAll('[data-condition]').forEach(select=>select.onchange=()=>{
+    const chapter=program.score.chapters[+select.dataset.condition];
+    if(!select.value)delete chapter.when;
+    else{
+      const [index,result]=select.value.split(':');
+      chapter.when={...conditionOptions(chapter)[+index],equals:result==='true'};
+    }
+    changed();
+  });
+  $('chapters').querySelectorAll('[data-remove]').forEach(button=>button.onclick=()=>{
+    const [removed]=program.score.chapters.splice(+button.dataset.remove,1);
+    for(const chapter of program.score.chapters){
+      chapter.depends_on=chapter.depends_on.filter(id=>id!==removed.id);
+      if(chapter.when?.chapter===removed.id)delete chapter.when;
+    }
+    changed();renderEditor();
+  });
 }
 function tree(node, key, states, chairs) {
   const chair=node.chair ? chairs[node.chair] : null;
@@ -95,10 +129,10 @@ function renderGraph() {
   if (!program)return;
   $('graph').innerHTML=graphMarkup(compiled?.chapters||program.score.chapters,null,compiled?.chairs||program.chairs);
 }
-function graphMarkup(chapters,states,chairs,activeChapter,phases={}) {
-  const phaseLabel={queued:'待奏',waiting:'等待前置乐章',running:'演奏中',completed:'完成',failed:'失败',
-    cancelled:'已取消',paused:'暂停',needs_reconciliation:'待核对',unknown:'状态未知'};
-  return `<div class="score-graph">${chapters.map(c=>`<article${c.id===activeChapter?' data-current-chapter="true"':''}><p class="eyebrow">${esc(forms[c.form]||c.form)}</p><h3>${esc(c.name)}</h3>${phases[c.id]?`<span class="pill">${esc(phaseLabel[phases[c.id]])}</span>`:''}<p class="muted">${c.depends_on.length?'← '+esc(c.depends_on.join(', ')):'序章 / 无章节依赖'}</p><ul class="tree">${tree(c.body,c.id,states,chairs)}</ul></article>`).join('<span class="chapter-arrow" aria-hidden="true">→</span>')}</div>`;
+function graphMarkup(chapters,states,chairs,activeChapter,phases={},skipped={}) {
+  const phaseLabel={blocked:'条件无效',queued:'待奏',waiting:'等待前置乐章',running:'演奏中',completed:'完成',failed:'失败',
+    skipped:'已跳过',cancelled:'已取消',paused:'暂停',needs_reconciliation:'待核对',unknown:'状态未知'};
+  return `<div class="score-graph">${chapters.map(c=>`<article${c.id===activeChapter?' data-current-chapter="true"':''}><p class="eyebrow">${esc(forms[c.form]||c.form)}</p><h3>${esc(c.name)}</h3>${phases[c.id]?`<span class="pill">${esc(phaseLabel[phases[c.id]])}</span>`:''}<p class="muted">${c.depends_on.length?'← '+esc(c.depends_on.join(', ')):'序章 / 无章节依赖'}</p>${c.when?`<p class="muted">${esc(c.when.chapter)} · ${esc(c.when.path)} · continue = ${esc(c.when.equals)}</p>`:''}${skipped[c.id]?`<p class="muted">${esc(skipped[c.id])}</p>`:''}<ul class="tree">${tree(c.body,c.id,states,chairs)}</ul></article>`).join('<span class="chapter-arrow" aria-hidden="true">→</span>')}</div>`;
 }
 function renderRuntime() {
   $('runtime-board').hidden=!runtime;
@@ -110,7 +144,7 @@ function renderRuntime() {
     if(!prior||['running','pending_receipt'].includes(step.status)||(!['running','pending_receipt'].includes(prior.status)&&step.index>prior.index))states.set(step.key,step);
   }
   $('runtime-title').textContent=[runtime.task.summary,progress.chapter||'乐章未知',runtime.status==='needs_reconciliation'?'待核对':runtime.status,progress.active?`${progress.active} 个活动步骤`:null].filter(Boolean).join(' · ');
-  $('runtime-graph').innerHTML=graphMarkup(runtime.chapters,states,runtime.chairs,progress.active?progress.chapter_id:null,progress.phases);
+  $('runtime-graph').innerHTML=graphMarkup(runtime.chapters,states,runtime.chairs,progress.active?progress.chapter_id:null,progress.phases,progress.skipped);
   $('snare-results').innerHTML=['lint','unit','e2e','security'].map(rung=>{
     const steps=progress.timeline.filter(step=>step.rung===rung&&['passed','failed'].includes(step.status));
     const declared=config.snare_coverage?.[rung];
