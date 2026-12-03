@@ -252,8 +252,8 @@ human review of the resulting evidence.
 
 A score can also declare `schedule: {interval_minutes: 1440, max_runs: 7}`.
 Enable it in Compose, compile, review the frozen score, and explicitly arm
-it. Each Workspace can have one armed schedule. The host runs it with the
-browser closed and rediscovers persisted schedules in registered Workspaces
+it. Each Workspace can have one armed schedule. The global Hall shows Workspace run history, including scheduled runs.
+The host runs the schedule with the browser closed and rediscovers persisted schedules in registered Workspaces
 on restart. The first run is due after one interval. Missed intervals
 collapse to one due occurrence. Busy Workspaces defer execution. Failed
 occurrences and changes to the sealed runtime or routes require new

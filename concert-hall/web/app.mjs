@@ -193,12 +193,13 @@ async function library() {
   $('library').innerHTML=scores.length?scores.map((s,i)=>`<button data-score="${i}">${esc(s.program.task.summary)}<small>${esc(s.program.score.id)}</small></button>`).join(''):'<p class="muted">保存你的第一份曲谱。</p>';
   $('library').querySelectorAll('button').forEach(b=>b.onclick=()=>adopt(scores[+b.dataset.score].program));
 }
-const selectionKey=()=>`philharmonie.run.${config.sessionId||'global'}.${config.workspaceId||'fixed'}.${program.task.id}`;
+const sessionScoped=()=>Boolean(config.embedded&&config.sessionId);
+const selectionKey=()=>`philharmonie.run.${config.sessionId||'global'}.${config.workspaceId||'fixed'}.${sessionScoped()?program.task.id:'all'}`;
 async function refreshRuns() {
   const taskId=program.task.id;
   const allRuns=await api('runs');if(taskId!==program.task.id)return;
-  const runs=config.embedded?allRuns.filter(r=>r.task.id===taskId):allRuns;
-  if(config.embedded&&runId&&!runs.some(r=>r.id===runId))resetRun();
+  const runs=sessionScoped()?allRuns.filter(r=>r.task.id===taskId):allRuns;
+  if(runId&&!runs.some(r=>r.id===runId))resetRun();
   if(!runId){
     try{const saved=sessionStorage.getItem(selectionKey());if(runs.some(run=>run.id===saved))runId=saved;}catch{/* Storage is optional. */}
   }
@@ -208,7 +209,7 @@ async function refreshRuns() {
 }
 async function inspect() {
   const request=++inspection,id=runId,taskId=program.task.id;const run=await api('runs/'+id);
-  if(request!==inspection||id!==runId||taskId!==program.task.id||(config.embedded&&run.task.id!==taskId))return;
+  if(request!==inspection||id!==runId||taskId!==program.task.id||(sessionScoped()&&run.task.id!==taskId))return;
   if(runtime?.run_id!==run.run_id)eventLimit=100;
   runtime=run;renderRuntime();renderEvents();
   try{sessionStorage.setItem(selectionKey(),id);}catch{/* Storage is optional. */}
