@@ -10,7 +10,7 @@ export function chapter(index, research=false) {
   } : {kind:'sequence',id:'development',children:[movement('implement','violin',{prompt:'Implement this chapter against the locked SPEC.md. Set explicit file manifests in the score before running.'}),movement('verify','snare',{argv:['python3','-m','unittest','discover']})]}};
 }
 export function fresh(research=false) {
-  return {schema_version:2,task:{id:'task-'+Date.now(),summary:research?'以可复现指标逐轮改进候选':'实现任务目标并验证契约',context:{deployment:'local',architecture:[],taste:['small verified changes',research?'ai4science':'coding']}},score:{id:'score-'+Date.now(),revision:'1',chapters:[chapter(1,research)]},chairs:{violin:{section:'violin_1',executor:'agent',allowed_toolsets:['terminal','file'],isolation:'shared',hall:'hermes'},snare:{section:'snare_drum',executor:'command',allowed_toolsets:['terminal','file'],isolation:'shared'}},ground_bass:['SPEC.md'],budget:{max_wall_sec:3600},parallelism:4};
+  return {schema_version:2,task:{id:'task-'+Date.now(),summary:research?'以可复现指标逐轮改进候选':'实现任务目标并验证契约',context:{deployment:'local',architecture:[],taste:['small verified changes',research?'ai4science':'coding']}},score:{id:'score-'+Date.now(),revision:'1',chapters:[chapter(1,research)]},chairs:{violin:{section:'violin_1',executor:'agent',allowed_toolsets:['terminal','file'],isolation:'shared'},snare:{section:'snare_drum',executor:'command',allowed_toolsets:['terminal','file'],isolation:'shared'}},ground_bass:['SPEC.md'],budget:{max_wall_sec:3600},parallelism:4};
 }
 
 const codingDeployments = [['local','本地应用'],['serverless','Serverless'],['services','服务集群']];
@@ -42,6 +42,12 @@ export const taskPresets = {
     ['Crosscheck','赋格：推导与数值解交叉核对','violin','Compare analytic limiting cases with numerical benchmark results. Check convergence.'],
     ['Synthesis','终章：误差与结论边界','organ','Report uncertainty, violated assumptions and reproducibility limits.'],
   ]},
+  literature_watch:{label:'论文追踪 · 文献回旋曲',deployments:researchDeployments,architectures:[['source-index','来源索引'],['independent-review','独立复核']],chapters:[
+    ['Scope','主题：冻结检索范围与纳入规则','oboe','Read the topic and inclusion criteria in the user task and contract. Record missing criteria as gaps.'],
+    ['Collect','再现：检索新增公开文献','flute','For benign topics such as benchmark physics or materials science, search public scholarly indexes for recent papers. Record source URLs, DOI, search dates and publication dates. Compare against previous reports in this task directory, if present. Use DOI then normalized title for deduplication.'],
+    ['Review','对位：核对重复与证据等级','review','Audit source identifiers and flag possible duplicates, retractions, and conflicting evidence. Preserve uncertainty and distinguish preprints from reviewed publications.'],
+    ['Digest','终章：更新待验证假设','organ','Summarize newly identified papers, unresolved conflicts and proposed follow-up for human review.'],
+  ]},
   clinical_evidence:{label:'临床证据综述 · 慢板与同行复核',deployments:[['local','本地证据库'],['curated-offline','离线审阅环境']],architectures:[['evidence-table','结构化证据表'],['independent-review','独立双审']],chapters:[
     ['Protocol','序章：综述问题与纳入条件','oboe','Define a literature-review question and inclusion criteria for the supplied public literature.'],
     ['Evidence','慢乐章：证据提取与偏倚评估','cello','Extract study design and reported limitations from supplied publications. Use non-identifiable material only.'],
@@ -50,7 +56,7 @@ export const taskPresets = {
   ]},
 };
 
-const sectionFor={viola:'viola',oboe:'oboe',violin:'violin_1',review:'violin_2',cello:'cello',organ:'organ'};
+const sectionFor={flute:'flute',viola:'viola',oboe:'oboe',violin:'violin_1',review:'violin_2',cello:'cello',organ:'organ'};
 export function presetProgram(id) {
   if(!Object.hasOwn(taskPresets,id))throw Error('Unknown task preset');
   const preset=taskPresets[id];
@@ -63,7 +69,7 @@ export function presetProgram(id) {
   const part=(key,seat,prompt)=>{
     const section=sectionFor[seat];
     const terminal=id!=='clinical_evidence'&&['violin','review'].includes(seat);
-    program.chairs[seat]={section,executor:'agent',allowed_toolsets:terminal?['terminal','file']:['file'],isolation:'shared',hall:'hermes'};
+    program.chairs[seat]={section,executor:'agent',allowed_toolsets:terminal?['terminal','file']:seat==='flute'?['file','web']:['file'],isolation:'shared'};
     const report=`${directory}/${key}.md`;
     const read=inputs.length?`Read the previous chapter's evidence: ${inputs.join(', ')}. `:'';
     return movement(key,seat,{

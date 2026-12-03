@@ -62,6 +62,25 @@ class CompilerTests(unittest.TestCase):
         self.assertEqual(compiler.compile_program(p,registry)['chairs']['local']['routing']['assigned_model'],'fixture-model')
         p['chairs']['local']['hall']='pi'
         with self.assertRaises(ValueError):compiler.compile_program(p,registry)
+    def test_host_adapter_resolution_is_sealed_and_preserves_legacy_scores(self):
+        p=program()
+        p['chairs']['local'].update(executor='agent',section='violin_1')
+        node=p['score']['chapters'][0]['body'];node.pop('argv');node['prompt']='Implement'
+        inventory={'models':[{'id':'fixture-model','tiers':['heavy-code']}]}
+        unbound=compiler.compile_program(p,inventory,draft=True)
+        self.assertFalse(unbound['ready'])
+        self.assertIn('no host adapter', unbound['diagnostics'][0])
+        plan=compiler.compile_program(p,inventory,adapters={'default':'pi','violin_1':'codex'})
+        self.assertEqual(plan['chairs']['local']['hall'],'codex')
+        self.assertNotIn('hall',plan['source']['chairs']['local'])
+        compiler.validate_plan(plan)
+        plan['chairs']['local']['hall']='hermes'
+        with self.assertRaises(ValueError):
+            compiler.validate_plan(plan)
+        p['chairs']['local']['hall']='hermes'
+        legacy=compiler.compile_program(p,inventory,adapters={'violin_1':'codex'})
+        self.assertEqual(legacy,compiler.compile_program(p,inventory))
+
     def test_two_chairs_share_one_section(self):
         p=program();p['chairs']['other']=copy.deepcopy(p['chairs']['local']);p['score']['chapters'][0]['body']=dict(kind='sequence',id='seq',children=[movement('a'),movement('b','other')]);self.assertEqual(len(compiler.compile_program(p)['chairs']),2)
 

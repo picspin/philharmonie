@@ -185,7 +185,15 @@ class Runner:
                     raise Halt('unknown')
                 self.gate();self.check_ground()
                 for chapter in self.plan['chapters']:
-                    self.execute(chapter['body'],chapter['id'],[],None,chapter)
+                    self.gate()
+                    chapter_id = chapter['id']
+                    key = 'chapter:' + chapter_id
+                    phase = self.get(key)
+                    if phase is None:
+                        self.put(key, 'running', dict(type='chapter_started', address=chapter_id))
+                    self.execute(chapter['body'],chapter_id,[],None,chapter)
+                    if phase != 'completed':
+                        self.put(key, 'completed', dict(type='chapter_completed', address=chapter_id))
                 self.check_ground();self.put('status','completed',dict(type='run_completed'))
             except Halt as exc:
                 state={'pause':'paused','cancel':'cancelled','unknown':'needs_reconciliation'}[str(exc)]

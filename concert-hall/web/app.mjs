@@ -3,7 +3,7 @@ import {esc, architectureChoices, clone, chapter, fresh, taskPresets, presetProg
 const $ = id => document.getElementById(id);
 const token = document.querySelector('meta[name="hall-token"]').content;
 const sound=new SoundDesk();
-const taskFamily=task=>task?.context?.taste?.includes('ai4science')||['exploration','materials','physics','clinical_evidence'].includes(task?.context?.preset)?'ai4science':'coding';
+const taskFamily=task=>task?.context?.taste?.includes('ai4science')||['exploration','materials','physics','clinical_evidence','literature_watch'].includes(task?.context?.preset)?'ai4science':'coding';
 const family=()=>taskFamily(program?.task);
 const music=new RunMusic((cue,kind)=>sound.play(cue,kind));
 try{const saved=localStorage.getItem('philharmonie.sound.volume');if(saved!==null)sound.setVolume(Number(saved));}catch{/* Optional preference storage. */}
@@ -30,6 +30,7 @@ window.addEventListener('pagehide',()=>{
 });
 
 const forms = {custom:'自由序曲',mozart_sonata:'Mozart · Sonata',beethoven_symphony:'Beethoven · Symphony',bach_fugue:'Bach · Fugue',bach_variation:'Bach · Progressive variation',brahms_variation:'Brahms · Variation'};
+let cadence=null;
 let runtime=null, inspection=0, eventLimit=100;
 const labels={running:'演奏中',passed:'通过',failed:'失败',pending_receipt:'待核对',reconciled:'已人工核对',unknown:'状态未知'};
 let config, program, compiled = null, revision = 0, runId = '', busy = false, sourceDirty = false, runStatus = null;
@@ -42,7 +43,7 @@ async function api(path, body) {
   return data;
 }
 function changed() {
-  revision++; sourceDirty=false; compiled = null; $('consent').checked = false;
+  revision++; sourceDirty=false; compiled = null; $('consent').checked = false; $('cadence-consent').checked=false;
   $('compile-result').textContent = '有未编译的修改。';
   $('source').value = JSON.stringify(program,null,2); renderGraph(); renderStart();
 }
@@ -58,6 +59,9 @@ function adopt(p) {
 }
 function renderEditor() {
   $('task').value=program.task.summary;
+  $('cadence-enabled').checked=Boolean(program.schedule);
+  $('cadence-interval').value=program.schedule?.interval_minutes??1440;
+  $('cadence-limit').value=program.schedule?.max_runs??7;
   const preset=taskPresets[context().preset];
   const deployment=context().deployment||'local';
   const choices=preset?.deployments||[['local','Local'],['serverless','Serverless'],['services','Services']];
@@ -80,18 +84,21 @@ function renderEditor() {
 function tree(node, key, states, chairs) {
   const chair=node.chair ? chairs[node.chair] : null;
   const step=states?.get(key);
+  const tier=chair?config.tiers[chair.section]:null;
   const label=step?labels[step.status]:states&&node.kind==='movement'?'未执行':'';
   const children=node.kind==='loop'?[node.baseline,node.body]:node.children||[];
-  return `<li class="tree-${esc(node.kind)}"${step?` data-step-state="${esc(step.status)}"`:""}><div><span class="node-kind">${esc(node.kind)}</span><b>${esc(node.id)}</b>${chair?`<small>${esc(node.chair)} / ${esc(chair.section)}</small>`:''}${label?`<small>${esc(label)}${node.verify_rung?' · '+esc(node.verify_rung):''}</small>`:''}${node.kind==='loop'?`<small>≤ ${node.limits.max_iterations} variations · ${esc(node.metric.key)} ${esc(node.metric.direction)} · keep / discard / crash</small>`:''}</div>${children.length?`<ul>${children.map((child,i)=>tree(child,key+'/'+(node.kind==='loop'?(i?'body':'baseline'):child.id),states,chairs)).join('')}</ul>`:''}</li>`;
+  return `<li class="tree-${esc(node.kind)}"${step?` data-step-state="${esc(step.status)}"`:""}><div><span class="node-kind">${esc(node.kind)}</span><b>${esc(node.id)}</b>${chair?`<small>${esc(node.chair)} / ${esc(chair.section)} · ${esc(tier)}</small>`:''}${label?`<small>${esc(label)}${node.verify_rung?' · '+esc(node.verify_rung):''}</small>`:''}${node.kind==='loop'?`<small>≤ ${node.limits.max_iterations} variations · ${esc(node.metric.key)} ${esc(node.metric.direction)} · keep / discard / crash</small>`:''}</div>${children.length?`<ul>${children.map((child,i)=>tree(child,key+'/'+(node.kind==='loop'?(i?'body':'baseline'):child.id),states,chairs)).join('')}</ul>`:''}</li>`;
 }
 function renderGraph() {
   $('ribbon-title').textContent=program?`${program.score.id} · ${program.score.chapters.length} chapters`:'Concert Hall';
   $('ribbon-status').textContent=compiled ? (compiled.ready?'已编译 · 可执行':'已编译 · 路由未就绪') : '草稿 · 未编译';
   if (!program)return;
-  $('graph').innerHTML=graphMarkup(program.score.chapters,null,program.chairs);
+  $('graph').innerHTML=graphMarkup(compiled?.chapters||program.score.chapters,null,compiled?.chairs||program.chairs);
 }
-function graphMarkup(chapters,states,chairs,activeChapter) {
-  return `<div class="score-graph">${chapters.map(c=>`<article${c.id===activeChapter?' data-current-chapter="true"':''}><p class="eyebrow">${esc(forms[c.form]||c.form)}</p><h3>${esc(c.name)}</h3><p class="muted">${c.depends_on.length?'← '+esc(c.depends_on.join(', ')):'序章 / 无章节依赖'}</p><ul class="tree">${tree(c.body,c.id,states,chairs)}</ul></article>`).join('<span class="chapter-arrow" aria-hidden="true">→</span>')}</div>`;
+function graphMarkup(chapters,states,chairs,activeChapter,phases={}) {
+  const phaseLabel={queued:'待奏',waiting:'等待前置乐章',running:'演奏中',completed:'完成',failed:'失败',
+    cancelled:'已取消',paused:'暂停',needs_reconciliation:'待核对',unknown:'状态未知'};
+  return `<div class="score-graph">${chapters.map(c=>`<article${c.id===activeChapter?' data-current-chapter="true"':''}><p class="eyebrow">${esc(forms[c.form]||c.form)}</p><h3>${esc(c.name)}</h3>${phases[c.id]?`<span class="pill">${esc(phaseLabel[phases[c.id]])}</span>`:''}<p class="muted">${c.depends_on.length?'← '+esc(c.depends_on.join(', ')):'序章 / 无章节依赖'}</p><ul class="tree">${tree(c.body,c.id,states,chairs)}</ul></article>`).join('<span class="chapter-arrow" aria-hidden="true">→</span>')}</div>`;
 }
 function renderRuntime() {
   $('runtime-board').hidden=!runtime;
@@ -103,7 +110,7 @@ function renderRuntime() {
     if(!prior||['running','pending_receipt'].includes(step.status)||(!['running','pending_receipt'].includes(prior.status)&&step.index>prior.index))states.set(step.key,step);
   }
   $('runtime-title').textContent=[runtime.task.summary,progress.chapter||'乐章未知',runtime.status==='needs_reconciliation'?'待核对':runtime.status,progress.active?`${progress.active} 个活动步骤`:null].filter(Boolean).join(' · ');
-  $('runtime-graph').innerHTML=graphMarkup(runtime.chapters,states,runtime.chairs,progress.active?progress.chapter_id:null);
+  $('runtime-graph').innerHTML=graphMarkup(runtime.chapters,states,runtime.chairs,progress.active?progress.chapter_id:null,progress.phases);
   $('snare-results').innerHTML=['lint','unit','e2e','security'].map(rung=>{
     const steps=progress.timeline.filter(step=>step.rung===rung&&['passed','failed'].includes(step.status));
     const declared=config.snare_coverage?.[rung];
@@ -116,14 +123,20 @@ function renderRuntime() {
 }
 
 function renderRoster() {
+  const assigned = new Set(Object.values(program.chairs).map(chair=>chair.section));
+  $('tacet-seats').innerHTML=Object.entries(config.tiers).filter(([section])=>!assigned.has(section))
+    .map(([section,tier])=>`<li>${esc(section)} · ${esc(tier)} · 本谱未排席</li>`).join('');
   $('roster').innerHTML=Object.entries(program.chairs).map(([id,c])=>{
     const tier=config.tiers[c.section];const route=compiled?.chairs[id]?.routing;
     const models=config.registry.models.filter(m=>m.enabled!==false && (m.tiers.includes(tier)||(config.registry.fallbacks?.[tier]||[]).some(t=>m.tiers.includes(t))));
-    return `<div class="chair"><div><b>${esc(id)}</b><span>${esc(c.section)} · ${esc(c.isolation)}</span><small>${esc(tier)}</small></div>${c.executor==='command'?'<span class="pill">0 token · local</span>':`<select data-chair="${esc(id)}" aria-label="${esc(id)} 模型"><option value="">Auto · ${esc(route?.assigned_model||'待解析')}</option>${models.map(m=>`<option value="${esc(m.id)}" ${c.model===m.id?'selected':''}>${esc(m.id)}</option>`).join('')}${c.model&&!models.some(m=>m.id===c.model)?`<option selected value="${esc(c.model)}">${esc(c.model)} · 不兼容</option>`:''}</select>`}</div>`;
+    return `<div class="chair"><div><b>${esc(id)}</b><span>${esc(c.section)} · ${esc(c.isolation)}</span><small>${esc(tier)}${c.executor==='agent'?' · '+esc(compiled?.chairs[id]?.hall||c.hall||'等待宿主分配'):''}</small></div>${c.executor==='command'?'<span class="pill">0 token · local</span>':`<select data-chair="${esc(id)}" aria-label="${esc(id)} 模型"><option value="">Auto · ${esc(route?.assigned_model||'待解析')}</option>${models.map(m=>`<option value="${esc(m.id)}" ${c.model===m.id?'selected':''}>${esc(m.id)}</option>`).join('')}${c.model&&!models.some(m=>m.id===c.model)?`<option selected value="${esc(c.model)}">${esc(c.model)} · 不兼容</option>`:''}</select>`}</div>`;
   }).join('');
   $('roster').querySelectorAll('select').forEach(select=>select.onchange=()=>{const c=program.chairs[select.dataset.chair];if(select.value)c.model=select.value;else delete c.model;changed();});
 }
 function renderStart() {
+  for(const id of ['cadence-interval','cadence-limit'])$(id).disabled=!$('cadence-enabled').checked;
+  $('cadence-arm').disabled=busy||sourceDirty||!compiled?.ready||!program?.schedule||!$('cadence-consent').checked||cadence?.state==='armed';
+  $('cadence-stop').disabled=busy||cadence?.state!=='armed';
   $('bind-session').disabled=busy||sourceDirty||!config?.sessionId;
   $('start').disabled=busy||sourceDirty||!compiled?.ready||!$('consent').checked;
   const terminal=['completed','failed','cancelled'].includes(runStatus);
@@ -197,11 +210,31 @@ $('taste').onchange=()=>{context().taste=[...new Set($('taste').value.split(',')
 
 $('new').onclick=()=>{const preset=$('family').value;adopt(Object.hasOwn(taskPresets,preset)?presetProgram(preset):fresh(preset==='bach'));};
 $('add').onclick=()=>{let n=program.score.chapters.length+1;while(program.score.chapters.some(c=>c.id==='chapter-'+n))n++;const c=chapter(n,$('family').value==='bach');c.depends_on=[program.score.chapters.at(-1).id];program.score.chapters.push(c);program.chairs.violin ||= fresh().chairs.violin;program.chairs.snare ||= fresh().chairs.snare;changed();renderEditor();renderRoster();};
-$('source').oninput=()=>{sourceDirty=true;compiled=null;$('consent').checked=false;$('compile-result').textContent='有未应用的 JSON 编辑，请先应用。';renderGraph();renderStart();};
+$('source').oninput=()=>{sourceDirty=true;compiled=null;$('consent').checked=false;$('cadence-consent').checked=false;$('compile-result').textContent='有未应用的 JSON 编辑，请先应用。';renderGraph();renderStart();};
 $('apply').onclick=()=>action(async()=>{const p=JSON.parse($('source').value);await api('compile',{program:p});adopt(p);});
 $('compile').onclick=()=>action(compile);
 $('save').onclick=()=>action(async()=>{if(sourceDirty)throw new Error('请先应用 JSON 编辑。');await api('scores',{program});await library();$('compile-result').textContent='曲谱已保存。';sound.play('saved',family());});
 $('example').onclick=()=>action(async()=>{adopt(await api('example'));$('compile-result').textContent=config.demo?'Bach 离线示例：命令已配套当前 demo 根目录。':'此示例需要 candidate.py 和 SPEC.py；请确认目标目录已包含对应文件。';});
+function updateCadence() {
+  if($('cadence-enabled').checked){
+    program.schedule={interval_minutes:Number($('cadence-interval').value),max_runs:Number($('cadence-limit').value)};
+  }else delete program.schedule;
+  changed();
+}
+async function refreshCadence() {
+  cadence=await api('schedule');
+  const state=cadence&&({armed:'已启用',held:'待重新授权',stopped:'已停止',completed:'次数已用完'})[cadence.state];
+  $('cadence-status').textContent=cadence?[state,cadence.task,`剩余 ${cadence.remaining} 次`,
+    cadence.next_at?new Date(cadence.next_at*1000).toLocaleString():null,cadence.note].filter(Boolean).join(' · '):'未启用调度';
+  renderStart();
+}
+for(const id of ['cadence-enabled','cadence-interval','cadence-limit'])$(id).onchange=updateCadence;
+$('cadence-consent').onchange=renderStart;
+$('cadence-arm').onclick=()=>action(async()=>{
+  await api('schedule',{action:'arm',program,planId:compiled.plan_id,consent:$('cadence-consent').checked});
+  $('cadence-consent').checked=false;await refreshCadence();
+});
+$('cadence-stop').onclick=()=>action(async()=>{await api('schedule',{action:'stop'});await refreshCadence();});
 $('consent').onchange=renderStart;
 $('start').onclick=()=>action(async()=>{if(!compiled?.ready||!$('consent').checked)return;const result=await api('runs',{program});runId=result.id;music.begin(runId);sound.play('start',family());$('consent').checked=false;await refreshRuns();});
 for(const name of ['pause','resume','cancel'])$(name).onclick=()=>action(async()=>{await api('runs/'+runId,{action:name});await inspect();});
@@ -227,7 +260,7 @@ async function boot() {
   $('session-binding').hidden=!config.embedded;
   $('session-label').textContent=config.sessionId?`DSH Session: ${config.sessionId}`:'从 DSH 会话头部打开大厅后，可显式关联任务。';
   $('bind-session').disabled=!config.sessionId;
-  adopt(config.binding?.program||(config.demo?await api('example'):presetProgram('feature')));await library();await refreshRuns();
-  setInterval(()=>{if(!busy)refreshRuns().catch(e=>error(e.message));},2000);
+  adopt(config.binding?.program||(config.demo?await api('example'):presetProgram('feature')));await library();await refreshRuns();await refreshCadence();
+  setInterval(()=>{if(!busy)Promise.all([refreshRuns(),refreshCadence()]).catch(e=>error(e.message));},2000);
 }
 boot().catch(e=>error(e.message));

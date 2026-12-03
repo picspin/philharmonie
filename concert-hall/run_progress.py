@@ -31,9 +31,16 @@ def project_run(plan, events, status):
     current = {}
     timeline = []
     last_chapter = None
+    completed = set()
+    started = set()
     for index, event in enumerate(events):
         kind = event.get('type')
         address = event.get('address')
+        if kind == 'chapter_started':
+            started.add(address)
+            last_chapter = address
+        if kind == 'chapter_completed':
+            completed.add(address)
         if kind == 'manual_reconciliation' and address in current:
             current[address] = {**current[address], 'status': 'reconciled', 'evidence': event.get('note')}
         if kind not in STEP_STATES or not isinstance(address, str):
@@ -68,4 +75,19 @@ def project_run(plan, events, status):
     active = [step for step in current.values() if step['status'] in ('running', 'pending_receipt')]
     chapter_id = next((step['chapter'] for step in active if 'chapter' in step), last_chapter)
     chapter_name = next((chapter['name'] for chapter in plan['chapters'] if chapter['id'] == chapter_id), None)
-    return dict(chapter=chapter_name, chapter_id=chapter_id, active=len(active), steps=list(current.values()), timeline=timeline)
+    phases = {}
+    for chapter in plan['chapters']:
+        identity = chapter['id']
+        if identity in completed or status == 'completed':
+            phase = 'completed'
+        elif identity == chapter_id:
+            phase = status if status in ('failed', 'paused', 'cancelled', 'needs_reconciliation') else 'running'
+        elif identity in started:
+            phase = 'unknown'
+        elif any(dep not in completed for dep in chapter['depends_on']):
+            phase = 'waiting'
+        else:
+            phase = 'queued'
+        phases[identity] = phase
+    return dict(chapter=chapter_name, chapter_id=chapter_id, active=len(active),
+                steps=list(current.values()), timeline=timeline, phases=phases)

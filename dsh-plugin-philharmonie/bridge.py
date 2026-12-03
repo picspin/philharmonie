@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import shutil
 import sys
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('philharmonie_workbench', ROOT / 'concert-hall/server.py')
@@ -23,7 +24,7 @@ class Bridge:
         else:
             root = Path(config['root'])
         self.base_registry = server.read_json(config['registry']) if config.get('registry') else {'models': []}
-        self.app = server.Workbench(root, state, self.base_registry, config.get('demo', False))
+        self.app = server.Workbench(root, state, self.base_registry, config.get('demo', False), config.get('adapters'))
         self.bindings_path = state / 'dsh-bindings.json'
 
     def bindings(self):
@@ -47,7 +48,14 @@ class Bridge:
         available = set(request.get('available', []))
         for model in registry['models']:
             model['enabled'] = model.get('enabled', True) and model['id'] in available
-        self.app.registry = registry
+        with self.app.lock:
+            self.app.registry = registry
+            if request.get('operation') == 'schedule-tick':
+                self.app.cadence.tick(time.time())
+                return self.app.cadence.view()
+            return self.dispatch(method, path, body, session)
+
+    def dispatch(self, method, path, body, session):
         if method == 'GET':
             if path == 'config':
                 return dict(**self.app.config(), embedded=True, **self.session(session))
@@ -55,6 +63,8 @@ class Bridge:
                 return self.session(session)
             if path == 'example':
                 return server.read_json(ROOT / 'examples/bach-search/program.json')
+            if path == 'schedule':
+                return self.app.cadence.view()
             if path == 'scores':
                 return self.app.scores()
             if path == 'runs':
@@ -62,6 +72,8 @@ class Bridge:
             if path.startswith('runs/'):
                 return self.app.inspect(path.split('/')[1])
         elif method == 'POST':
+            if path == 'schedule':
+                return self.app.schedule(body)
             if path == 'binding':
                 if not session:
                     raise ValueError('open Concert Hall from a DSH Session before binding')
@@ -99,13 +111,14 @@ def main():
             else:
                 if bridge is None:
                     raise ValueError('bridge is not initialized')
-                value = bridge.request(message)
+                value = (bridge.app.cadence.view() if message.get('operation') == 'schedule-status'
+                         else bridge.request(message))
             result = dict(id=identity, value=value)
         except Exception as exc:
             result = dict(id=identity, error=str(exc))
         print(json.dumps(result, ensure_ascii=False, allow_nan=False), flush=True)
     if bridge:
-        bridge.app.lease.close()
+        bridge.app.close()
 
 if __name__ == '__main__':
     main()

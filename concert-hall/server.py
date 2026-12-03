@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from urllib.parse import urlsplit
 
 REPO = Path(__file__).resolve().parent.parent
@@ -23,12 +24,13 @@ from compile_score import compile_program, digest
 from score_composer import read_json, SECTION_TIERS, registry_errors
 from loop_runner import Runner, atomic_json
 from run_progress import project_run
+from schedule import Cadence
 from snare_score import score as snare_score
 
 ID = re.compile(r'^[a-f0-9]{32}$')
 
 class Workbench:
-    def __init__(self, root, state, registry=None, demo=False):
+    def __init__(self, root, state, registry=None, demo=False, adapters=None):
         self.root = Path(root).resolve(strict=True)
         self.state = Path(state).resolve()
         if self.state == self.root or self.root in self.state.parents:
@@ -45,11 +47,40 @@ class Workbench:
         if errors:
             raise ValueError('; '.join(errors))
         self.demo = demo
+        self.adapters = adapters or {}
         self.token = secrets.token_urlsafe(32)
         self.lock = threading.RLock()
         self.processes = {}
         (self.state / 'scores').mkdir(exist_ok=True)
         (self.state / 'runs').mkdir(exist_ok=True)
+        self.cadence = Cadence(self)
+        self.stop_scheduler = threading.Event()
+        self.scheduler_thread = None
+
+    def enable_scheduler(self):
+        if self.scheduler_thread is None:
+            self.scheduler_thread = threading.Thread(target=self._schedule_loop, daemon=True)
+            self.scheduler_thread.start()
+
+    def _schedule_loop(self):
+        while not self.stop_scheduler.wait(2):
+            try:
+                self.cadence.tick(time.time())
+            except (ValueError, OSError, sqlite3.Error) as error:
+                print(f'Concert Hall scheduler: {error}', file=sys.stderr)
+
+    def close(self):
+        self.stop_scheduler.set()
+        if self.scheduler_thread:
+            self.scheduler_thread.join()
+        self.lease.close()
+
+    def schedule(self, body):
+        if body.get('action') == 'stop':
+            return self.cadence.stop()
+        if body.get('action') == 'arm' and body.get('consent') is True:
+            return self.cadence.arm(body['program'], body['planId'])
+        raise ValueError('explicit schedule authorization is required')
 
     def resource(self, kind, identity):
         if not ID.fullmatch(identity):
@@ -66,7 +97,7 @@ class Workbench:
                     tiers=SECTION_TIERS, admit=False)
 
     def compile(self, program):
-        return compile_program(program, self.registry, draft=True)
+        return compile_program(program, self.registry, draft=True, adapters=self.adapters)
 
     def save(self, program):
         plan = self.compile(program)
@@ -126,10 +157,13 @@ class Workbench:
                  '--state', str(directory)], stdin=subprocess.DEVNULL,
                 stdout=log, stderr=log, start_new_session=True)
 
+    def unfinished(self):
+        return any(r['status'] in ('created', 'running', 'paused', 'needs_reconciliation')
+                   for r in self.runs())
+
     def start(self, program):
         with self.lock:
-            if any(r['status'] in ('created', 'running', 'paused', 'needs_reconciliation')
-                   for r in self.runs()):
+            if self.unfinished():
                 raise ValueError('this task root has an unfinished run; resume or cancel it first')
             plan = self.compile(program)
             if not plan['ready']:
@@ -226,6 +260,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, app.config())
             if path == '/api/example':
                 return self.send(200, read_json(REPO / 'examples/bach-search/program.json'))
+            if path == '/api/schedule':
+                return self.send(200, app.cadence.view())
             if path == '/api/scores':
                 return self.send(200, app.scores())
             if path == '/api/runs':
@@ -249,6 +285,8 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 raise ValueError('request must be an object')
             app = self.server.app
+            if self.path == '/api/schedule':
+                return self.send(200, app.schedule(body))
             if self.path == '/api/compile':
                 return self.send(200, app.compile(body['program']))
             if self.path == '/api/scores':
@@ -265,7 +303,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--root');p.add_argument('--demo', action='store_true')
-    p.add_argument('--state', required=True);p.add_argument('--registry')
+    p.add_argument('--state', required=True);p.add_argument('--registry');p.add_argument('--adapters')
     p.add_argument('--port', type=int, default=8787)
     a = p.parse_args()
     if bool(a.root) == a.demo:
@@ -278,9 +316,10 @@ def main():
             shutil.copytree(REPO / 'examples/bach-search', root)
     else:
         root = Path(a.root)
-    app = Workbench(root, state, read_json(a.registry) if a.registry else None, a.demo)
+    app = Workbench(root, state, read_json(a.registry) if a.registry else None, a.demo, read_json(a.adapters) if a.adapters else None)
     server = ThreadingHTTPServer(('127.0.0.1', a.port), Handler)
     server.app = app
+    app.enable_scheduler()
     print(f'Concert Hall: http://127.0.0.1:{server.server_port}', flush=True)
     print(f'Task root: {app.root} | State: {app.state}', flush=True)
     try:
@@ -289,6 +328,7 @@ def main():
         pass
     finally:
         server.server_close()
+        app.close()
 
 if __name__ == '__main__':
     main()

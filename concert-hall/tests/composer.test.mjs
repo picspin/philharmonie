@@ -33,9 +33,11 @@ test('User-controlled graph and event text is escaped for text and attribute con
 });
 
 test('task presets compile to distinct ordered chapters and preserve their context',()=>{
-  const expected={feature:['contract','development','counterpoint','cadence'],hotfix:['reproduce','patch','regression'],exploration:['literature','fugue','synthesis'],materials:['literature','benchmark','review'],physics:['hypotheses','crosscheck','synthesis'],clinical_evidence:['protocol','evidence','peerreview','synthesis']};
+  const expected={feature:['contract','development','counterpoint','cadence'],hotfix:['reproduce','patch','regression'],exploration:['literature','fugue','synthesis'],materials:['literature','benchmark','review'],physics:['hypotheses','crosscheck','synthesis'],literature_watch:['scope','collect','review','digest'],clinical_evidence:['protocol','evidence','peerreview','synthesis']};
   for(const [id,chapters] of Object.entries(expected)){
-    const plan=compile(presetProgram(id));
+    const draft=presetProgram(id);
+    assert.ok(Object.values(draft.chairs).every(chair=>!('hall' in chair)));
+    const plan=compile(draft);
     assert.deepEqual(plan.chapters.map(chapter=>chapter.id),chapters);
     assert.equal(plan.source.task.context.preset,id);
     assert.equal(plan.ready,false);
