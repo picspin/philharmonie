@@ -126,8 +126,39 @@ class OfficialDshBrowserTests(unittest.TestCase):
                         self.assertGreater(frame.locator('body').evaluate('(body)=>body.ownerDocument.defaultView.__audioProbe.nodes'),0)
                         click_with_native_setup(page,frame.locator('#compile'),artifacts,dismissed_dialogs)
                         expect(frame.locator('#compile-result')).to_contain_text('编译通过')
-                        frame.locator('#consent').check();frame.locator('#start').click()
+                        frame.locator('#cadence > summary').click()
+                        frame.locator('#cadence-enabled').check()
+                        frame.locator('#compile').click()
+                        expect(frame.locator('#compile-result')).to_contain_text('编译通过')
+                        expect(frame.locator('#cadence-arm')).to_be_disabled()
+                        frame.locator('#cadence-consent').check()
+                        frame.locator('#cadence-arm').click()
+                        expect(frame.locator('#cadence-status')).to_contain_text('已启用')
+                        # Advance the clock through the isolated test fixture while
+                        # leaving submission and dispatch to the real DSH host.
+                        schedule, = (base/'hall-state/workspaces').glob('*/cadence.json')
+                        record = json.loads(schedule.read_text())
+                        self.assertFalse((native_root/'metric.json').exists())
+                        page.goto('about:blank')
+                        record['next_at'] = time.time() - 1
+                        temp_schedule = schedule.with_suffix('.test')
+                        temp_schedule.write_text(json.dumps(record))
+                        temp_schedule.replace(schedule)
+                        deadline = time.monotonic() + 30
+                        while time.monotonic() < deadline:
+                            record = json.loads(schedule.read_text())
+                            if record['last_run']:
+                                break
+                            time.sleep(.2)
+                        self.assertIsNotNone(record['last_run'], record)
+                        page.goto(origin,wait_until='domcontentloaded')
+                        expect(entry).to_be_visible(timeout=60000)
+                        click_with_native_setup(page,entry,artifacts,dismissed_dialogs)
                         expect(frame.locator('#run-state')).to_have_text('completed',timeout=30000)
+                        expect(frame.locator('#runs')).to_have_value(record['last_run'])
+                        click_with_native_setup(page,frame.locator('#cadence > summary'),artifacts,dismissed_dialogs)
+                        frame.locator('#cadence-stop').click()
+                        expect(frame.locator('#cadence-status')).to_contain_text('已停止')
                         expect(frame.locator('.decision.keep')).to_have_count(2)
                         expect(frame.locator('.decision.crash')).to_have_count(1)
                         expect(frame.locator('.decision.discard')).to_have_count(1)

@@ -32,7 +32,7 @@ class WorkbenchTests(unittest.TestCase):
                 proc.wait(timeout=8)
             except module.subprocess.TimeoutExpired:
                 proc.kill(); proc.wait()
-        self.app.lease.close()
+        self.app.close()
         self.tmp.cleanup()
 
     def request(self, method, path, body=None, token=True, origin=None, host=None, raw=None):
@@ -86,7 +86,7 @@ class WorkbenchTests(unittest.TestCase):
     def test_save_and_load_persists_across_server_restart(self):
         saved = self.app.save(self.program)
         self.assertEqual(self.app.scores()[0]['id'],saved['id'])
-        self.app.lease.close()
+        self.app.close()
         self.app = module.Workbench(self.root, self.base/'state')
         self.assertEqual(self.app.scores()[0]['program'], self.program)
 
@@ -168,6 +168,73 @@ class WorkbenchTests(unittest.TestCase):
             identity = self.app.start(self.program)['id']
         self.app.control(identity,'cancel')
         self.assertEqual(self.wait_run(identity)['status'],'cancelled')
+
+    def test_literature_gate_advances_for_new_doi_and_skips_duplicates(self):
+        example = module.REPO / 'examples/literature-digest'
+        program = module.read_json(example / 'program.json')
+        for filename in ('review.py', 'known.json', 'incoming.json'):
+            shutil.copyfile(example / filename, self.root / filename)
+        first = self.wait_run(self.app.start(program)['id'])
+        self.assertEqual(first['progress']['phases']['digest'], 'completed')
+        digest = self.root / 'digest.json'
+        self.assertEqual([row['doi'] for row in module.read_json(digest)], ['10.1038/s42254-026-00952-7'])
+        digest.unlink()
+        shutil.copyfile(self.root / 'incoming.json', self.root / 'known.json')
+        repeat = self.wait_run(self.app.start(program)['id'])
+        self.assertEqual(repeat['status'], 'completed')
+        self.assertEqual(repeat['progress']['phases']['digest'], 'skipped')
+        self.assertFalse(digest.exists())
+        self.assertEqual(len(module.read_json(self.root / 'review.json')['duplicates']), 2)
+
+    def test_condition_rejects_bad_boolean_and_never_consumes_stale_output(self):
+        example = module.REPO / 'examples/literature-digest'
+        program = module.read_json(example / 'program.json')
+        program['ground_bass'] = []
+        gate = program['score']['chapters'][0]['body']
+        gate['argv'] = ['python3', '-c', "from pathlib import Path; Path('review.json').write_text('{\"continue\":1}')"]
+        failed = self.wait_run(self.app.start(program)['id'])
+        self.assertEqual(failed['status'], 'failed')
+        self.assertEqual(failed['progress']['phases']['digest'], 'blocked')
+        gate['argv'] = ['python3', '-c', 'pass']
+        (self.root / 'review.json').write_text('{"continue":true}')
+        stale = self.wait_run(self.app.start(program)['id'])
+        self.assertEqual(stale['status'], 'failed')
+        self.assertFalse((self.root / 'review.json').exists())
+        self.assertFalse((self.root / 'digest.json').exists())
+
+    def test_schedule_requires_consent_and_restarts_without_replaying_occurrences(self):
+        self.program['schedule'] = {'interval_minutes': 1, 'max_runs': 2}
+        plan = self.app.compile(self.program)
+        body = {'action': 'arm', 'program': self.program, 'planId': plan['plan_id']}
+        self.assertEqual(self.request('POST', '/api/schedule', body)['status'], 400)
+        body['consent'] = True
+        signed = self.request('POST', '/api/schedule', body)
+        self.assertEqual(signed['status'], 200)
+        due = signed['value']['next_at']
+        self.app.cadence.tick(due - 1)
+        self.assertEqual(self.app.runs(), [])
+        self.app.cadence.tick(due)
+        first = self.app.cadence.view()['last_run']
+        self.assertEqual(self.wait_run(first)['status'], 'completed')
+        for process in self.app.processes.values():
+            process.wait(timeout=5)
+        self.app.close()
+        self.app = module.Workbench(self.root, self.base / 'state', demo=True)
+        self.app.cadence.tick(due)
+        self.assertEqual(len(self.app.runs()), 1)
+        self.app.cadence.tick(due + 60)
+        status = self.app.cadence.view()
+        self.assertEqual((status['state'], status['remaining']), ('completed', 0))
+        self.assertNotEqual(status['last_run'], first)
+        self.assertEqual(self.wait_run(status['last_run'])['status'], 'completed')
+
+    def test_due_schedule_holds_if_runtime_changes(self):
+        self.program['schedule'] = {'interval_minutes': 1, 'max_runs': 1}
+        value = self.app.cadence.arm(self.program, self.app.compile(self.program)['plan_id'], now=0)
+        with patch('schedule.runtime_digest', return_value='changed'):
+            self.app.cadence.tick(value['next_at'])
+        self.assertEqual(self.app.cadence.view()['state'], 'held')
+        self.assertEqual(self.app.runs(), [])
 
     def test_unresolved_agent_cannot_start(self):
         p=copy.deepcopy(self.program)
