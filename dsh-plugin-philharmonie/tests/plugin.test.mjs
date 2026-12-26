@@ -17,6 +17,8 @@ test('config and wire inputs reject browser path selection and unsafe identities
  assert.throws(()=>validateRequest({method:'GET',path:'../../etc/passwd'}));
  assert.throws(()=>validateRequest({method:'GET',path:'config',root:'/etc'}));
  assert.throws(()=>validateRequest({method:'POST',path:'binding',sessionId:'../escape'}));
+ assert.throws(()=>validateRequest({method:'POST',path:'binding',sessionSource:'hermes'}),/Session source/);
+ assert.throws(()=>validateRequest({method:'POST',path:'binding',sessionId:'valid',sessionSource:'other'}),/Session source/);
 });
 test('active Host model catalog requires explicit runtime model binding and fails closed',async()=>{
  assert.deepEqual(await availableModels(llm,{modelBindings:[{id:'hall-model',provider:'local',model:'coder'}]}),['hall-model']);
@@ -95,6 +97,10 @@ test('registered Workspace scope follows Session membership and isolates roots a
   assert.equal(second.bridge.config.root,b);
   assert.notEqual(first.bridge.config.state,second.bridge.config.state);
   await assert.rejects(adapter.resolve({sessionId:'session-one',workspaceId:'beta'}),/unavailable/);
+  entries[1].defaultEnvironmentId='missing';
+  await assert.rejects(adapter.resolve({workspaceId:'beta'}),/Workspace directory unavailable/);
+  entries[1].path=b;
+  assert.equal((await adapter.resolve({workspaceId:'beta'})).bridge,second.bridge);
   entries.shift();
   await assert.rejects(adapter.resolve({workspaceId:'alpha'}),/unavailable/);
   adapter.dispose();

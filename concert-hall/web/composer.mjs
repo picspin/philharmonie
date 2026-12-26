@@ -100,3 +100,17 @@ export function presetProgram(id) {
   }
   return program;
 }
+
+export function removeChapter(program,index){
+  if(program.score.chapters.length<=1)return;
+  const [removed]=program.score.chapters.splice(index,1);
+  if(!removed)return;
+  for(const chapter of program.score.chapters){
+    chapter.depends_on=chapter.depends_on.filter(id=>id!==removed.id);
+    if(chapter.when?.chapter===removed.id)delete chapter.when;
+  }
+  if(program.video){
+    program.video.shots=program.video.shots.filter(shot=>shot.chapter!==removed.id);
+    if(!program.video.shots.length)delete program.video;
+  }
+}

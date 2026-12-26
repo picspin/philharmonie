@@ -99,15 +99,24 @@ export function workspaceBridges(config, registry, createBridge = settings => ne
     const key=createHash('sha256').update(taskRoot).digest('hex');
     return {root:taskRoot,state:join(state,'workspaces',key)};
   }
+  const warned = new Set();
+  function directory(workspace){
+    let primary;
+    if(workspace.defaultEnvironmentId){
+      try{primary=registry.environments?.mainDirectory?.(workspace.defaultEnvironmentId);}
+      catch{/* Transitional providers may still supply the legacy path. */}
+    }
+    const path=[primary,workspace.path].find(value=>typeof value==='string'&&value.trim());
+    if(!path)throw Error('Workspace directory unavailable');
+    return path;
+  }
   const manager = {
     async resolve({sessionId,workspaceId,method,path,sessionSource}) {
       const entries = registry.list();
       const native = sessionId && (!sessionSource || sessionSource==='dsh');
-      const directory = workspace => workspace.defaultEnvironmentId
-        ? registry.environments?.mainDirectory(workspace.defaultEnvironmentId) : workspace.path;
       const member = native ? entries.find(workspace => workspace.sessionIds.includes(sessionId)) : null;
       const eligible = native ? (member ? [member] : []) : entries;
-      const options = eligible.map(workspace => ({id:workspace.id,label:workspace.title || workspace.id}));
+      const options = eligible.map(workspace => ({id:workspace.id,label:workspace.title || workspace.path || workspace.id}));
       const selected = workspaceId ? eligible.find(workspace => workspace.id===workspaceId) : (eligible.length===1 ? eligible[0] : null);
       if(workspaceId&&!selected&&!(method==='GET'&&path==='config'))throw Error('Workspace is unavailable for this view');
       if(!selected)return {options};
@@ -129,10 +138,17 @@ export function workspaceBridges(config, registry, createBridge = settings => ne
       for(const entry of registry.list()){
         if(disposed)break;
         try{
-          const {state}=await scopePaths(entry.defaultEnvironmentId ? registry.environments?.mainDirectory(entry.defaultEnvironmentId) : entry.path);
-          await access(join(state,'cadence.json'));
+          const {state}=await scopePaths(directory(entry));
+          try{await access(join(state,'cadence.json'));}
+          catch(error){if(error.code==='ENOENT'){warned.delete(entry.id);continue;}throw error;}
           found.add((await manager.resolve({workspaceId:entry.id})).bridge);
-        }catch{/* Unavailable or unscheduled Workspace. */}
+          warned.delete(entry.id);
+        }catch{
+          if(!disposed&&!warned.has(entry.id)){
+            warned.add(entry.id);
+            process.emitWarning(`Philharmonie could not inspect schedules for Workspace ${entry.id}`);
+          }
+        }
       }
       return found;
     },

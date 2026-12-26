@@ -307,3 +307,11 @@ experiment queues. Clinical evidence adds an isolated review setting.
 Video offers local previews, dedicated render workers and render farms.
 These choices are task context. The configured commands or Hall adapters
 still determine where the work actually executes.
+
+External references are owner-entered labels. They are not authenticated
+membership in the named harness. Workspace selection here scopes Hall state
+within the owner-authorized host. Shot duration describes editorial intent.
+Render commands enforce any actual media duration requirements.
+
+The 0.4 CI lane uses that release's dependencies. The Cordis overrides in
+the legacy lane address the older release's specific dependency mismatch.

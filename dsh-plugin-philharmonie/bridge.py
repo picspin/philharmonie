@@ -44,6 +44,8 @@ class Bridge:
     def request(self, request):
         identity = request.get('sessionId')
         source = request.get('sessionSource') or 'dsh'
+        if source not in ('dsh', 'pi', 'hermes'):
+            raise ValueError('invalid Session source')
         session = f'{source}:{identity}' if identity and source != 'dsh' else identity
         method, path, body = request.get('method'), request.get('path'), request.get('body') or {}
         registry = copy.deepcopy(self.base_registry)

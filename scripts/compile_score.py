@@ -225,8 +225,8 @@ def compile_program(program, registry=None, draft=False, *, adapters=None):
             body = chapter['body']
             if 'output' in shot:
                 output = safe_path(shot['output'])
-                if output in outputs:
-                    raise ValueError('video shots cannot share a render output')
+                if any(overlaps(output, other) for other in outputs):
+                    raise ValueError('video shot outputs must not overlap')
                 outputs.add(output)
             if 'engine' not in shot or 'output' not in shot:
                 diagnostics.append(f"{shot['id']}: configure a render engine and output")
