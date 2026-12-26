@@ -211,6 +211,28 @@ def compile_program(program, registry=None, draft=False, *, adapters=None):
             raise ValueError('bach_fugue requires a parallel group')
         if c['form'] in ('bach_variation','brahms_variation') and 'loop' not in structure:
             raise ValueError('variation form requires a bounded loop')
+    if 'video' in program:
+        shots = program['video']['shots']
+        if len({shot['id'] for shot in shots}) != len(shots):
+            raise ValueError('duplicate video shot id')
+        if len({shot['chapter'] for shot in shots}) != len(shots):
+            raise ValueError('each video shot requires its own chapter')
+        outputs = set()
+        for shot in shots:
+            chapter = by_id.get(shot['chapter'])
+            if not chapter:
+                raise ValueError(f"{shot['id']}: unknown video chapter")
+            body = chapter['body']
+            if 'output' in shot:
+                output = safe_path(shot['output'])
+                if output in outputs:
+                    raise ValueError('video shots cannot share a render output')
+                outputs.add(output)
+            if 'engine' not in shot or 'output' not in shot:
+                diagnostics.append(f"{shot['id']}: configure a render engine and output")
+            elif (body['kind'] != 'movement' or chairs[body['chair']]['executor'] != 'command'
+                  or shot['output'] not in body['outputs'] or shot['engine'] != body['argv'][0]):
+                raise ValueError(f"{shot['id']}: render engine and output must match its command movement")
     if diagnostics and not draft:
         raise ValueError('; '.join(diagnostics))
     plan = dict(plan_version=1, source=source, registry=registry, chairs=chairs, chapters=ordered,

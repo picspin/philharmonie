@@ -58,7 +58,8 @@ export async function availableModels(llm,config) {
   return [...enabled];
 }
 export function validateRequest(body) {
-  if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(x=>!['method','path','body','sessionId','workspaceId'].includes(x)))throw Error('invalid request fields');
+  if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(x=>!['method','path','body','sessionId','workspaceId','sessionSource'].includes(x)))throw Error('invalid request fields');
+  if(body.sessionSource!=null&&(!['dsh','pi','hermes'].includes(body.sessionSource)||!body.sessionId))throw Error('invalid Session source');
   if(body.workspaceId!=null&&(typeof body.workspaceId!=='string'||!sessionPattern.test(body.workspaceId)))throw Error('invalid Workspace id');
   if(body.sessionId!=null&&(typeof body.sessionId!=='string'||!sessionPattern.test(body.sessionId)))throw Error('invalid Session id');
   if(!['GET','POST'].includes(body.method)||typeof body.path!=='string'||!(/^(config|session|example|scores|schedule|runs|compile|binding|runs\/[a-f0-9]{32})$/).test(body.path))throw Error('unsupported route');
@@ -99,15 +100,18 @@ export function workspaceBridges(config, registry, createBridge = settings => ne
     return {root:taskRoot,state:join(state,'workspaces',key)};
   }
   const manager = {
-    async resolve({sessionId,workspaceId,method,path}) {
+    async resolve({sessionId,workspaceId,method,path,sessionSource}) {
       const entries = registry.list();
-      const member = sessionId ? entries.find(workspace => workspace.sessionIds.includes(sessionId)) : null;
-      const eligible = sessionId ? (member ? [member] : []) : entries;
-      const options = eligible.map(workspace => ({id:workspace.id,label:workspace.title || workspace.path}));
+      const native = sessionId && (!sessionSource || sessionSource==='dsh');
+      const directory = workspace => workspace.defaultEnvironmentId
+        ? registry.environments?.mainDirectory(workspace.defaultEnvironmentId) : workspace.path;
+      const member = native ? entries.find(workspace => workspace.sessionIds.includes(sessionId)) : null;
+      const eligible = native ? (member ? [member] : []) : entries;
+      const options = eligible.map(workspace => ({id:workspace.id,label:workspace.title || workspace.id}));
       const selected = workspaceId ? eligible.find(workspace => workspace.id===workspaceId) : (eligible.length===1 ? eligible[0] : null);
       if(workspaceId&&!selected&&!(method==='GET'&&path==='config'))throw Error('Workspace is unavailable for this view');
       if(!selected)return {options};
-      const {root,state}=await scopePaths(selected.path);
+      const {root,state}=await scopePaths(directory(selected));
       if(disposed)throw Error('Philharmonie unloaded');
       let bridge = bridges.get(root);
       if(!bridge){
@@ -125,7 +129,7 @@ export function workspaceBridges(config, registry, createBridge = settings => ne
       for(const entry of registry.list()){
         if(disposed)break;
         try{
-          const {state}=await scopePaths(entry.path);
+          const {state}=await scopePaths(entry.defaultEnvironmentId ? registry.environments?.mainDirectory(entry.defaultEnvironmentId) : entry.path);
           await access(join(state,'cadence.json'));
           found.add((await manager.resolve({workspaceId:entry.id})).bridge);
         }catch{/* Unavailable or unscheduled Workspace. */}

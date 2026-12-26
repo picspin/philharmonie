@@ -51,3 +51,22 @@ test('task presets compile to distinct ordered chapters and preserve their conte
   assert.ok(taskPresets.physics.deployments.some(([id])=>id==='batch'));
   assert.ok(!taskPresets.clinical_evidence.deployments.some(([id])=>id==='serverless'));
 });
+
+
+test('video shots stay in draft until each render command and output is bound',()=>{
+  const program=presetProgram('video');
+  assert.ok(compile(program).diagnostics.some(message=>message.includes('configure a render engine')));
+  const chair={section:'snare_drum',executor:'command',allowed_toolsets:['terminal','file'],isolation:'shared'};
+  program.chairs={render:chair};
+  program.score.chapters=program.video.shots.map((shot,index)=>{
+    shot.engine=index?'engine-b':'engine-a';
+    shot.output=shot.id+'.mp4';
+    return {id:shot.chapter,name:shot.id,form:'custom',depends_on:[],
+      body:{kind:'movement',id:shot.chapter,chair:'render',argv:[shot.engine],writes:[],outputs:[shot.output],timeout_sec:30}};
+  });
+  const plan=compile(program);
+  assert.equal(plan.ready,true);
+  assert.deepEqual(plan.chapters.map(chapter=>chapter.body.argv[0]),['engine-a','engine-b']);
+  program.video.shots[0].engine='wrong';
+  assert.throws(()=>compile(program),/match its command movement/);
+});

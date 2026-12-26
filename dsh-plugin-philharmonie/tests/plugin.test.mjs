@@ -40,6 +40,13 @@ test('persistent Host bridge composes, binds multiple Sessions and returns real 
   assert.equal(result.status,'completed');assert.deepEqual(result.events.filter(e=>e.type==='loop_decision').map(e=>e.decision),['keep','crash','keep','discard']);
   assert.equal((await call('GET','session',undefined,'session-two')).run.id,started.id);
   assert.equal((await call('GET','session',undefined,'unbound')).binding,null);
+  const requestBinding=(source,body)=>handler(request({method:'POST',path:'binding',sessionId:'session-two',sessionSource:source,body}));
+  assert.equal((await requestBinding('pi',{program})).status,200);
+  assert.equal((await (await requestBinding('pi',{action:'unlink'})).json()).binding,null);
+  assert.equal((await (await requestBinding('pi',{action:'unlink'})).json()).binding,null);
+  assert.ok((await call('GET','session',undefined,'session-two')).binding);
+  assert.equal((await (await requestBinding('dsh',{action:'unlink'})).json()).binding,null);
+  assert.equal((await call('GET','session',undefined,'session-one')).run.id,started.id);
   // Restart preserves binding and run identity, without replay.
   bridge.dispose();await new Promise(resolve=>bridge.child.once('close',resolve));
   const again=new PythonBridge(config);try{await again.ready;const data=await again.call({method:'GET',path:'session',sessionId:'session-one'});assert.equal(data.run.id,started.id);}finally{again.dispose();await new Promise(resolve=>again.child.once('close',resolve));}
@@ -76,8 +83,8 @@ test('registered Workspace scope follows Session membership and isolates roots a
  const state=join(directory,'state'),a=join(directory,'one'),b=join(directory,'two');
  try{
   await Promise.all([state,a,b].map(path=>mkdir(path)));
-  const entries=[{id:'alpha',title:'Alpha',path:a,sessionIds:['session-one']},{id:'beta',title:'Beta',path:b,sessionIds:['session-two']}];
-  const adapter=workspaceBridges({state},{list:()=>entries},config=>({config,ready:Promise.resolve(),dispose(){}}));
+  const entries=[{id:'alpha',title:'Alpha',path:a,sessionIds:['session-one']},{id:'beta',title:'Beta',defaultEnvironmentId:'environment-beta',sessionIds:['session-two']}];
+  const adapter=workspaceBridges({state},{list:()=>entries,environments:{mainDirectory:id=>id==='environment-beta'?b:null}},config=>({config,ready:Promise.resolve(),dispose(){}}));
   const handler=createHandler({}, {llm,workspaces:adapter});
   const unselected=await handler(request({method:'GET',path:'config'}));
   assert.equal((await unselected.json()).workspaceRequired,true);
