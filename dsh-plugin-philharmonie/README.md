@@ -277,3 +277,43 @@ other boolean outcome.
 
 See the [literature digest example](../examples/literature-digest/README.md)
 for an offline check with real publisher metadata and a conditional digest.
+
+## Session unlinking and Workspace versions
+
+Use **取消关联** in the Hall to remove its association for the opened Session.
+The saved score library, run journals and native Session remain available.
+Unlinking does not stop active runs or disarm already armed cadences, because
+cadences are Workspace-level schedules.
+The global Hall accepts a Pi or Hermes Session ID as a manual external
+association within the selected Workspace. It stores the source with the ID
+and does not read the external harness's Session files.
+
+The legacy DSH API supplies a Workspace path. DSH 0.4.0-alpha.1 supplies the
+default environment's main directory instead. Philharmonie uses a single
+execution root per Hall. Additional Environment directories are not implicit
+write roots. The browser CI matrix installs each runtime separately.
+
+## Video score drafts and deployment context
+
+Video Compose drafts expose an ordered shot list (ID, type, duration, chapter,
+description, render engine and output). To render a shot, bind its chapter to
+an existing trusted command chair. Set its command executable to the same
+value as `video.shots[].engine`, and declare the shot artifact in the movement's
+`outputs` and in `video.shots[].output`. Different shot chapters can run
+different executables. The compiler checks these bindings and keeps unbound
+shots in draft. Existing runner consent still applies. Install and configure
+the actual renderer locally. The template does not bundle rendering engines.
+
+Bench science offers local experiments, batch/HPC, accelerated nodes and
+experiment queues. Clinical evidence adds an isolated review setting.
+Video offers local previews, dedicated render workers and render farms.
+These choices are task context. The configured commands or Hall adapters
+still determine where the work actually executes.
+
+External references are owner-entered labels. They are not authenticated
+membership in the named harness. Workspace selection here scopes Hall state
+within the owner-authorized host. Shot duration describes editorial intent.
+Render commands enforce any actual media duration requirements.
+
+The 0.4 CI lane uses that release's dependencies. The Cordis overrides in
+the legacy lane address the older release's specific dependency mismatch.

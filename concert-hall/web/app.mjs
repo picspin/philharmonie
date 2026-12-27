@@ -1,5 +1,5 @@
 import {SoundDesk, RunMusic} from './sound.mjs';
-import {esc, architectureChoices, clone, chapter, fresh, taskPresets, presetProgram} from './composer.mjs';
+import {esc, architectureChoices, clone, chapter, fresh, taskPresets, presetProgram, removeChapter} from './composer.mjs';
 const $ = id => document.getElementById(id);
 const token = document.querySelector('meta[name="hall-token"]').content;
 const sound=new SoundDesk();
@@ -77,6 +77,9 @@ function conditionPicker(chapter,index) {
 }
 function renderEditor() {
   $('task').value=program.task.summary;
+  $('shot-board').hidden=!program.video;
+  $('shot-list').innerHTML=(program.video?.shots||[]).map(shot=>
+    `<li><b>${esc(shot.id)}</b> · ${esc(shot.kind)} · ${esc(shot.duration_sec)} 秒 · ${esc(shot.engine||'待绑定引擎')}<br>${esc(shot.description)}${shot.output?' · '+esc(shot.output):''}</li>`).join('');
   $('cadence-enabled').checked=Boolean(program.schedule);
   $('cadence-interval').value=program.schedule?.interval_minutes??1440;
   $('cadence-limit').value=program.schedule?.max_runs??7;
@@ -107,11 +110,7 @@ function renderEditor() {
     changed();
   });
   $('chapters').querySelectorAll('[data-remove]').forEach(button=>button.onclick=()=>{
-    const [removed]=program.score.chapters.splice(+button.dataset.remove,1);
-    for(const chapter of program.score.chapters){
-      chapter.depends_on=chapter.depends_on.filter(id=>id!==removed.id);
-      if(chapter.when?.chapter===removed.id)delete chapter.when;
-    }
+    removeChapter(program,+button.dataset.remove);
     changed();renderEditor();
   });
 }
@@ -168,6 +167,8 @@ function renderRoster() {
   $('roster').querySelectorAll('select').forEach(select=>select.onchange=()=>{const c=program.chairs[select.dataset.chair];if(select.value)c.model=select.value;else delete c.model;changed();});
 }
 function renderStart() {
+  $('unlink-session').hidden=!config?.binding;
+  $('unlink-session').disabled=busy;
   for(const id of ['cadence-interval','cadence-limit'])$(id).disabled=!$('cadence-enabled').checked;
   $('cadence-arm').disabled=busy||sourceDirty||!compiled?.ready||!program?.schedule||!$('cadence-consent').checked||cadence?.state==='armed';
   $('cadence-stop').disabled=busy||cadence?.state!=='armed';
@@ -232,12 +233,33 @@ function renderEvents(){
   }).join('');
 }
 $('earlier-events').onclick=()=>{eventLimit+=100;renderEvents();};
+const sessionName=()=>{
+  const external=/^(pi|hermes):(.*)$/.exec(config.sessionId||'');
+  return external?`${external[1]==='pi'?'Pi':'Hermes'} Session: ${external[2]}`:`DSH Session: ${config.sessionId}`;
+};
+$('unlink-session').onclick=()=>action(async()=>{
+  const result=await api('binding',{action:'unlink'});
+  config.binding=result.binding;
+  $('session-label').textContent=`${sessionName()} · 未关联`;
+});
+$('external-session').onsubmit=event=>{
+  event.preventDefault();
+  const url=new URL(location.href);
+  url.searchParams.set('sessionSource',$('session-source').value);
+  url.searchParams.set('sessionId',$('external-id').value);
+  location.assign(url);
+};
+$('exit-external').onclick=()=>{
+  const url=new URL(location.href);
+  url.searchParams.delete('sessionSource');url.searchParams.delete('sessionId');
+  location.assign(url);
+};
 $('bind-session').onclick=()=>action(async()=>{
   if(sourceDirty)throw Error('请先应用 JSON 编辑。');
   const current=revision;const result=await api('binding',{program});config.binding=result.binding;
   if(current!==revision)throw Error('已关联先前版本；曲谱已修改，请重新关联。');
   sound.play('saved',family());
-  $('session-label').textContent=`当前任务已关联至 DSH Session: ${config.sessionId}`;
+  $('session-label').textContent=`当前任务已关联至 ${sessionName()}`;
 });
 $('task').oninput=()=>{program.task.summary=$('task').value;changed();};
 $('deployment').onchange=()=>{context().deployment=$('deployment').value;changed();};
@@ -293,7 +315,9 @@ async function boot() {
   }
   $('mode').textContent=config.demo?'离线演示 · 真实本地执行':'本地任务目录';$('root').textContent='任务目录：'+config.root;
   $('session-binding').hidden=!config.embedded;
-  $('session-label').textContent=config.sessionId?`DSH Session: ${config.sessionId}`:'从 DSH 会话头部打开大厅后，可显式关联任务。';
+  $('external-session').hidden=!config.embedded||Boolean(config.sessionId);
+  $('exit-external').hidden=! /^(pi|hermes):/.test(config.sessionId||'');
+  $('session-label').textContent=config.sessionId?sessionName():'从 DSH 会话头部打开大厅后，可显式关联任务。';
   $('bind-session').disabled=!config.sessionId;
   adopt(config.binding?.program||(config.demo?await api('example'):presetProgram('feature')));await library();await refreshRuns();await refreshCadence();
   setInterval(()=>{if(!busy)Promise.all([refreshRuns(),refreshCadence()]).catch(e=>error(e.message));},2000);

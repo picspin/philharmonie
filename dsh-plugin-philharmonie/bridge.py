@@ -42,7 +42,13 @@ class Bridge:
         return dict(sessionId=identity, binding=binding, run=run)
 
     def request(self, request):
-        session = request.get('sessionId')
+        identity = request.get('sessionId')
+        source = request.get('sessionSource') or 'dsh'
+        if source not in ('dsh', 'pi', 'hermes'):
+            raise ValueError('invalid Session source')
+        if source != 'dsh' and not identity:
+            raise ValueError('Session source requires a Session ID')
+        session = f'{source}:{identity}' if identity and source != 'dsh' else identity
         method, path, body = request.get('method'), request.get('path'), request.get('body') or {}
         registry = copy.deepcopy(self.base_registry)
         available = set(request.get('available', []))
@@ -76,7 +82,12 @@ class Bridge:
                 return self.app.schedule(body)
             if path == 'binding':
                 if not session:
-                    raise ValueError('open Concert Hall from a DSH Session before binding')
+                    raise ValueError('select a Session before changing its binding')
+                if body.get('action') == 'unlink':
+                    bindings = self.bindings()
+                    if bindings.pop(session, None) is not None:
+                        server.atomic_json(self.bindings_path, bindings)
+                    return self.session(session)
                 program = body['program']
                 self.app.compile(program)
                 bindings = self.bindings()

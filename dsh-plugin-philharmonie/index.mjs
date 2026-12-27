@@ -58,7 +58,8 @@ export async function availableModels(llm,config) {
   return [...enabled];
 }
 export function validateRequest(body) {
-  if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(x=>!['method','path','body','sessionId','workspaceId'].includes(x)))throw Error('invalid request fields');
+  if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(x=>!['method','path','body','sessionId','workspaceId','sessionSource'].includes(x)))throw Error('invalid request fields');
+  if(body.sessionSource!=null&&(!['dsh','pi','hermes'].includes(body.sessionSource)||!body.sessionId))throw Error('invalid Session source');
   if(body.workspaceId!=null&&(typeof body.workspaceId!=='string'||!sessionPattern.test(body.workspaceId)))throw Error('invalid Workspace id');
   if(body.sessionId!=null&&(typeof body.sessionId!=='string'||!sessionPattern.test(body.sessionId)))throw Error('invalid Session id');
   if(!['GET','POST'].includes(body.method)||typeof body.path!=='string'||!(/^(config|session|example|scores|schedule|runs|compile|binding|runs\/[a-f0-9]{32})$/).test(body.path))throw Error('unsupported route');
@@ -98,16 +99,28 @@ export function workspaceBridges(config, registry, createBridge = settings => ne
     const key=createHash('sha256').update(taskRoot).digest('hex');
     return {root:taskRoot,state:join(state,'workspaces',key)};
   }
+  const warned = new Set();
+  function directory(workspace){
+    let primary;
+    if(workspace.defaultEnvironmentId){
+      try{primary=registry.environments?.mainDirectory?.(workspace.defaultEnvironmentId);}
+      catch{/* Transitional providers may still supply the legacy path. */}
+    }
+    const path=[primary,workspace.path].find(value=>typeof value==='string'&&value.trim());
+    if(!path)throw Error('Workspace directory unavailable');
+    return path;
+  }
   const manager = {
-    async resolve({sessionId,workspaceId,method,path}) {
+    async resolve({sessionId,workspaceId,method,path,sessionSource}) {
       const entries = registry.list();
-      const member = sessionId ? entries.find(workspace => workspace.sessionIds.includes(sessionId)) : null;
-      const eligible = sessionId ? (member ? [member] : []) : entries;
-      const options = eligible.map(workspace => ({id:workspace.id,label:workspace.title || workspace.path}));
+      const native = sessionId && (!sessionSource || sessionSource==='dsh');
+      const member = native ? entries.find(workspace => workspace.sessionIds.includes(sessionId)) : null;
+      const eligible = native ? (member ? [member] : []) : entries;
+      const options = eligible.map(workspace => ({id:workspace.id,label:workspace.title || workspace.path || workspace.id}));
       const selected = workspaceId ? eligible.find(workspace => workspace.id===workspaceId) : (eligible.length===1 ? eligible[0] : null);
       if(workspaceId&&!selected&&!(method==='GET'&&path==='config'))throw Error('Workspace is unavailable for this view');
       if(!selected)return {options};
-      const {root,state}=await scopePaths(selected.path);
+      const {root,state}=await scopePaths(directory(selected));
       if(disposed)throw Error('Philharmonie unloaded');
       let bridge = bridges.get(root);
       if(!bridge){
@@ -125,10 +138,17 @@ export function workspaceBridges(config, registry, createBridge = settings => ne
       for(const entry of registry.list()){
         if(disposed)break;
         try{
-          const {state}=await scopePaths(entry.path);
-          await access(join(state,'cadence.json'));
+          const {state}=await scopePaths(directory(entry));
+          try{await access(join(state,'cadence.json'));}
+          catch(error){if(error.code==='ENOENT'){warned.delete(entry.id);continue;}throw error;}
           found.add((await manager.resolve({workspaceId:entry.id})).bridge);
-        }catch{/* Unavailable or unscheduled Workspace. */}
+          warned.delete(entry.id);
+        }catch(error){
+          if(!disposed&&!warned.has(entry.id)){
+            warned.add(entry.id);
+            process.emitWarning(`Philharmonie could not inspect schedules for Workspace ${entry.id}: ${error?.message ?? error}`);
+          }
+        }
       }
       return found;
     },

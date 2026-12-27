@@ -22,7 +22,7 @@
           "additionalProperties": false,
           "properties": {
             "preset": {
-              "enum": ["feature", "hotfix", "exploration", "materials", "physics", "clinical_evidence", "literature_watch"]
+              "enum": ["feature", "hotfix", "exploration", "materials", "physics", "clinical_evidence", "literature_watch", "video"]
             },
             "deployment": {
               "type": "string",
@@ -265,6 +265,32 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 32
+    },
+    "video": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "shots": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 128,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"},
+              "kind": {"enum": ["live_action", "motion_graphics", "animation"]},
+              "duration_sec": {"type": "number", "exclusiveMinimum": 0, "maximum": 3600},
+              "description": {"type": "string", "pattern": "\\S"},
+              "chapter": {"type": "string"},
+              "engine": {"type": "string", "pattern": "\\S"},
+              "output": {"type": "string"}
+            },
+            "required": ["id", "kind", "duration_sec", "description", "chapter"]
+          }
+        }
+      },
+      "required": ["shots"]
     },
     "schedule": {
       "type": "object",

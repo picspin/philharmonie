@@ -14,7 +14,7 @@ export function fresh(research=false) {
 }
 
 const codingDeployments = [['local','本地应用'],['serverless','Serverless'],['services','服务集群']];
-const researchDeployments = [['local','本地实验'],['batch','批处理 / HPC'],['accelerated','加速计算节点']];
+const researchDeployments = [['local','本地实验'],['batch','批处理 / HPC'],['accelerated','加速计算节点'],['experiment-queue','实验队列']];
 export const taskPresets = {
   feature:{label:'功能开发 · 弦乐四重奏',deployments:codingDeployments,architectures:architectureChoices,chapters:[
     ['Contract','定主题：明确需求、接口与验收条件','viola','Define a narrow acceptance contract and compatibility expectations.'],
@@ -48,7 +48,13 @@ export const taskPresets = {
     ['Review','对位：核对重复与证据等级','review','Audit source identifiers and flag possible duplicates, retractions, and conflicting evidence. Preserve uncertainty and distinguish preprints from reviewed publications.'],
     ['Digest','终章：更新待验证假设','organ','Summarize newly identified papers, unresolved conflicts and proposed follow-up for human review.'],
   ]},
-  clinical_evidence:{label:'临床证据综述 · 慢板与同行复核',deployments:[['local','本地证据库'],['curated-offline','离线审阅环境']],architectures:[['evidence-table','结构化证据表'],['independent-review','独立双审']],chapters:[
+  video:{label:'视频制作 · 镜头组曲',deployments:[['local-preview','本地预览'],['render-worker','专用渲染节点'],['render-farm','渲染农场']],architectures:[['shot-pipeline','按镜头产出'],['composite','分层合成'],['proxy-edit','代理剪辑']],chapters:[
+    ['Brief','序章：叙事与交付规格','oboe','Define the audience, narrative, delivery format and asset inventory.'],
+    ['Opening','镜头：实拍依据与构图','violin','Plan the establishing shot and identify approved source assets.'],
+    ['Graphic','镜头：图形动画','violin','Plan the graphic and review readable motion and timing.'],
+    ['Review','终章：连续性与交付检查','review','Review timing, continuity, attribution and required deliverables.'],
+  ]},
+  clinical_evidence:{label:'临床证据综述 · 慢板与同行复核',deployments:[['local','本地证据库'],['curated-offline','隔离证据审阅环境']],architectures:[['evidence-table','结构化证据表'],['independent-review','独立双审']],chapters:[
     ['Protocol','序章：综述问题与纳入条件','oboe','Define a literature-review question and inclusion criteria for the supplied public literature.'],
     ['Evidence','慢乐章：证据提取与偏倚评估','cello','Extract study design and reported limitations from supplied publications. Use non-identifiable material only.'],
     ['PeerReview','视奏：独立核对引文和偏倚','review','Audit extraction and conflicts between sources. Note evidence gaps.'],
@@ -86,5 +92,25 @@ export function presetProgram(id) {
     inputs=body.children?body.children.flatMap(node=>node.outputs):body.outputs;
     return {id:chapterId,name,form:'custom',depends_on:index?[preset.chapters[index-1][0].toLowerCase()]:[],body};
   });
+  if(id==='video'){
+    program.video={shots:[
+      {id:'opening',kind:'live_action',duration_sec:5,description:'交代场景与主体',chapter:'opening'},
+      {id:'graphic',kind:'motion_graphics',duration_sec:4,description:'用图形解释核心信息',chapter:'graphic'},
+    ]};
+  }
   return program;
+}
+
+export function removeChapter(program,index){
+  if(program.score.chapters.length<=1)return;
+  const [removed]=program.score.chapters.splice(index,1);
+  if(!removed)return;
+  for(const chapter of program.score.chapters){
+    chapter.depends_on=chapter.depends_on.filter(id=>id!==removed.id);
+    if(chapter.when?.chapter===removed.id)delete chapter.when;
+  }
+  if(program.video){
+    program.video.shots=program.video.shots.filter(shot=>shot.chapter!==removed.id);
+    if(!program.video.shots.length)delete program.video;
+  }
 }
