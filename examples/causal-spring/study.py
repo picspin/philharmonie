@@ -24,9 +24,14 @@ def design():
 
 def main(stage):
     if stage == 'design':
+        # Invalidate any conclusion or evidence left by an earlier experiment
+        # before proposing a new intervention.
+        (ROOT / 'conclusion.md').unlink(missing_ok=True)
+        (ROOT / 'evidence.json').unlink(missing_ok=True)
         save('design.json', design())
         return 0
     if stage == 'review':
+        (ROOT / 'conclusion.md').unlink(missing_ok=True)
         (ROOT / 'evidence.json').unlink(missing_ok=True)
         try:
             design_record = json.loads((ROOT / 'design.json').read_text())
