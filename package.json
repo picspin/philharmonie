@@ -4,7 +4,7 @@
   "description": "Task-driven Concert Hall: composite orchestration scores and persistent Bach loops for DSH.",
   "type": "module",
   "license": "MIT",
-  "engines": {"node": ">=24.9", "dsh": ">=0.2.2-alpha.2 <0.3.0 || 0.4.0-alpha.1"},
+  "engines": {"node": ">=24.9", "dsh": ">=0.2.2-alpha.2 <0.3.0 || 0.4.0-alpha.1 || 0.4.0-rc.1"},
   "exports": {".": "./dsh-plugin-philharmonie/index.mjs", "./client": "./dsh-plugin-philharmonie/client.js", "./package.json": "./package.json"},
   "files": ["dsh-plugin-philharmonie", "concert-hall/server.py", "concert-hall/run_progress.py", "concert-hall/schedule.py", "concert-hall/web", "scripts/*.py", "templates/*.json", "examples/bach-search", "examples/causal-spring", "examples/literature-digest", "README.md", "LICENSE"],
   "dsh": {"bundle": {"patch": "./dsh-plugin-philharmonie/cordis.patch.yml"}, "client": {"platform": "web", "inject": ["@deepseek-ai/dsh-client-ui-layout", "@deepseek-ai/dsh-client-ui-sidebar", "@deepseek-ai/dsh-client-ui-conversation"]}},
