@@ -1,0 +1,86 @@
+{
+  "schema_version": 2,
+  "task": {
+    "id": "literature-digest",
+    "summary": "Check public physics literature metadata for new DOIs"
+  },
+  "score": {
+    "id": "literature-digest",
+    "revision": "1",
+    "chapters": [
+      {
+        "id": "review",
+        "name": "Snare：校对 DOI 与查重",
+        "form": "custom",
+        "depends_on": [],
+        "body": {
+          "kind": "movement",
+          "id": "review",
+          "chair": "snare",
+          "argv": [
+            "python3",
+            "review.py",
+            "review"
+          ],
+          "writes": [
+            "review.json"
+          ],
+          "outputs": [
+            "review.json"
+          ],
+          "timeout_sec": 10,
+          "verify_rung": "unit"
+        }
+      },
+      {
+        "id": "digest",
+        "name": "终章：产出新增条目",
+        "form": "custom",
+        "depends_on": [
+          "review"
+        ],
+        "body": {
+          "kind": "movement",
+          "id": "digest",
+          "chair": "snare",
+          "argv": [
+            "python3",
+            "review.py",
+            "digest"
+          ],
+          "writes": [
+            "digest.json"
+          ],
+          "outputs": [
+            "digest.json"
+          ],
+          "timeout_sec": 10
+        },
+        "when": {
+          "chapter": "review",
+          "path": "review.json",
+          "equals": true
+        }
+      }
+    ]
+  },
+  "chairs": {
+    "snare": {
+      "section": "snare_drum",
+      "executor": "command",
+      "allowed_toolsets": [
+        "terminal",
+        "file"
+      ],
+      "isolation": "shared"
+    }
+  },
+  "ground_bass": [
+    "review.py",
+    "known.json",
+    "incoming.json"
+  ],
+  "budget": {
+    "max_wall_sec": 60
+  }
+}

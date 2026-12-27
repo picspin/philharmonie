@@ -11,7 +11,7 @@ import sys
 import jsonschema
 from score_composer import SECTION_TIERS, compose_score, read_json, resolve_score, registry_errors
 from spawn_chair import enforce_hall_capabilities, SpawnError, plan as spawn_plan
-from halls import resolve_hall
+from halls import HALLS, resolve_hall
 from audition_chair import evaluate
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -28,7 +28,7 @@ def safe_path(value):
 def overlaps(a, b):
     return a == b or a.startswith(b + '/') or b.startswith(a + '/')
 
-def compile_program(program, registry=None, draft=False):
+def compile_program(program, registry=None, draft=False, *, adapters=None):
     schema = read_json(ROOT / 'templates/program-schema.json')
     errors = sorted(jsonschema.Draft7Validator(schema).iter_errors(program), key=lambda e: str(e.path))
     if errors:
@@ -37,6 +37,10 @@ def compile_program(program, registry=None, draft=False):
     errors = registry_errors(registry)
     if errors:
         raise ValueError('; '.join(errors))
+    adapters = dict(adapters or {})
+    if any((key not in SECTION_TIERS and key != 'default') or value not in HALLS
+           for key, value in adapters.items()):
+        raise ValueError('invalid host adapter mapping')
     source = copy.deepcopy(program)
     contract = read_json(ROOT / 'templates/section-contract.json')
     protected = [safe_path(p) for p in program['ground_bass']]
@@ -62,8 +66,11 @@ def compile_program(program, registry=None, draft=False):
         else:
             if section in ('snare_drum', 'cymbals'):
                 raise ValueError('zero-token sections require command executor')
-            if 'hall' not in chair:
-                raise ValueError(f'{name}: agent requires hall')
+            adapter = chair.get('hall') or adapters.get(section) or adapters.get('default')
+            if adapter:
+                chair['hall'] = adapter
+            else:
+                diagnostics.append(f'{name}: no host adapter for {section}')
             score = compose_score('Resolve chair', score_id='resolve-chair')
             score['movements'] = [score['movements'][0]]
             m = score['movements'][0]
@@ -80,7 +87,8 @@ def compile_program(program, registry=None, draft=False):
             route = resolved['section_routing'][section]
             # Validate pin capability even when the inventory is unresolved.
             try:
-                enforce_hall_capabilities(resolve_hall(chair['hall']), isolation=chair['isolation'], model=route['assigned_model'] or 'unresolved', tools=tools)
+                if adapter:
+                    enforce_hall_capabilities(resolve_hall(adapter), isolation=chair['isolation'], model=route['assigned_model'] or 'unresolved', tools=tools)
             except SpawnError as exc:
                 raise ValueError(str(exc)) from exc
             chair['routing'] = route
@@ -103,7 +111,7 @@ def compile_program(program, registry=None, draft=False):
                     raise ValueError('command movement requires argv only')
             elif not node.get('prompt', '').strip() or 'argv' in node:
                 raise ValueError('agent movement requires prompt only')
-            if c['executor']=='agent' and c['routing']['assigned_model']:
+            if c['executor']=='agent' and c.get('hall') and c['routing']['assigned_model']:
                 envelope=dict(movement=node['id'],sender=dict(section=c['section'],model=c['routing']['assigned_model']),cue='VARIATION_REQUESTED',ground_bass_ref=','.join(protected),isolation=c['isolation'],allowed_toolsets=c['allowed_toolsets'],tacet_paths=protected,budget=dict(dynamic_mark='ffff' if c['section']=='heavy_brass' else 'p',timeout_sec=max(1,math.ceil(node['timeout_sec']))),payload=dict(summary=node['prompt']))
                 verdict=evaluate(envelope)
                 if verdict['audition']!='pass':
@@ -183,6 +191,17 @@ def compile_program(program, registry=None, draft=False):
     for c in chapters:
         visit(c['id'])
         walk(c['body'])
+        condition = c.get('when')
+        if condition:
+            producer = condition['chapter']
+            if producer not in c['depends_on']:
+                raise ValueError('chapter condition requires a direct dependency')
+            gate = by_id[producer]['body']
+            path = safe_path(condition['path'])
+            if (gate['kind'] != 'movement' or gate['chair'] not in chairs
+                    or chairs[gate['chair']]['executor'] != 'command'
+                    or path not in gate['outputs']):
+                raise ValueError('chapter condition requires a declared output from one command movement')
         structure = kinds(c['body'])
         if c['form']=='rachmaninoff_climax' and not program.get('brass_cue','').strip():
             raise ValueError('climax form needs an explicit brass_cue')
@@ -196,12 +215,14 @@ def compile_program(program, registry=None, draft=False):
         raise ValueError('; '.join(diagnostics))
     plan = dict(plan_version=1, source=source, registry=registry, chairs=chairs, chapters=ordered,
                 ready=not diagnostics, diagnostics=diagnostics, admit=False)
+    if adapters and any(c['executor']=='agent' and 'hall' not in c for c in source['chairs'].values()):
+        plan['host_adapters'] = adapters
     plan['plan_id'] = digest(plan)
     return plan
 
 def validate_plan(plan):
     try:
-        rebuilt = compile_program(plan['source'], plan['registry'], draft=True)
+        rebuilt = compile_program(plan['source'], plan['registry'], draft=True, adapters=plan.get('host_adapters'))
         if rebuilt != plan:
             raise ValueError('compiled plan seal/source mismatch')
     except (KeyError, TypeError) as exc:
@@ -209,10 +230,10 @@ def validate_plan(plan):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--program', required=True); p.add_argument('--registry'); p.add_argument('--draft',action='store_true'); p.add_argument('--output')
+    p.add_argument('--program', required=True); p.add_argument('--registry');p.add_argument('--adapters',help='JSON file with host adapter bindings'); p.add_argument('--draft',action='store_true'); p.add_argument('--output')
     a=p.parse_args()
     try:
-        plan=compile_program(read_json(a.program),read_json(a.registry) if a.registry else None,a.draft)
+        plan=compile_program(read_json(a.program),read_json(a.registry) if a.registry else None,a.draft,adapters=read_json(a.adapters) if a.adapters else None)
         data=json.dumps(plan,ensure_ascii=False,indent=2)+'\n'
         if a.output: Path(a.output).write_text(data)
         else: print(data,end='')

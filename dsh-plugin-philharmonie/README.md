@@ -224,3 +224,56 @@ The synthetic spring benchmark exercises a fixed local mechanism, a proposed
 intervention, an independent recorded measurement, and a Snare gate before the
 conclusion. Import the provided score into a registered Workspace to inspect
 the resulting plan, evidence and decision in the Hall. See [the example](../examples/causal-spring/README.md).
+
+## Host adapter routing and scheduled scores
+
+New Compose drafts declare each seat's section, executor, tool ceiling and
+isolation. Configure concrete adapters in the owner profile, for example:
+
+```yaml
+    adapters:
+      default: claude
+      violin_1: codex
+```
+
+The standalone server and compiler accept the same mapping from a JSON file
+via `--adapters`. An existing explicit chair `hall` has priority, then the
+section binding, then the host default. Without a binding the draft stays
+unresolved. The compiler checks the chosen adapter and seals it into the
+execution plan. Model IDs and capability tiers still resolve through the
+model registry and DSH inventory.
+
+Compose offers **论文追踪 · 文献回旋曲** for public literature on benign research
+topics. Its search, independent duplicate/evidence review and digest are
+separate movements. Supply the research topic, source access and SPEC.md
+before use. The template asks the reviewing seat to check citations and
+deduplicate items. It needs a configured model, compatible tools and a
+human review of the resulting evidence.
+
+A score can also declare `schedule: {interval_minutes: 1440, max_runs: 7}`.
+Enable it in Compose, compile, review the frozen score, and explicitly arm
+it. Each Workspace can have one armed schedule. The global Hall shows Workspace run history, including scheduled runs.
+The host runs the schedule with the browser closed and rediscovers persisted schedules in registered Workspaces
+on restart. The first run is due after one interval. Missed intervals
+collapse to one due occurrence. Busy Workspaces defer execution. Failed
+occurrences and changes to the sealed runtime or routes require new
+authorization before another scheduled run. Stop disables future occurrences
+and any already launched run can be controlled from its run view.
+
+The graph displays saved chapter transitions and their prerequisites.
+Unassigned sections appear under Tacet. The runner fingerprint changes in
+this release, so finish or recover active older runs with their pinned
+runtime before upgrading.
+
+
+Choose a boolean result from a direct prerequisite in the chapter editor, or set
+`"when": {"chapter": "review", "path": "review.json", "equals": true}`.
+The prerequisite must be a single command movement that declares the named
+output. The output must contain a JSON boolean under `continue`. The runner
+makes the decision from this run's recorded output. An unmatched condition
+skips that chapter and chapters requiring it. Invalid evidence blocks the
+run, with the reason shown in the graph. Independent branches can select the
+other boolean outcome.
+
+See the [literature digest example](../examples/literature-digest/README.md)
+for an offline check with real publisher metadata and a conditional digest.
