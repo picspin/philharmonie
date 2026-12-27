@@ -143,10 +143,10 @@ export function workspaceBridges(config, registry, createBridge = settings => ne
           catch(error){if(error.code==='ENOENT'){warned.delete(entry.id);continue;}throw error;}
           found.add((await manager.resolve({workspaceId:entry.id})).bridge);
           warned.delete(entry.id);
-        }catch{
+        }catch(error){
           if(!disposed&&!warned.has(entry.id)){
             warned.add(entry.id);
-            process.emitWarning(`Philharmonie could not inspect schedules for Workspace ${entry.id}`);
+            process.emitWarning(`Philharmonie could not inspect schedules for Workspace ${entry.id}: ${error?.message ?? error}`);
           }
         }
       }

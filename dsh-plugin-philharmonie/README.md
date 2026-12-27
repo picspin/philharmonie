@@ -282,6 +282,8 @@ for an offline check with real publisher metadata and a conditional digest.
 
 Use **取消关联** in the Hall to remove its association for the opened Session.
 The saved score library, run journals and native Session remain available.
+Unlinking does not stop active runs or disarm already armed cadences, because
+cadences are Workspace-level schedules.
 The global Hall accepts a Pi or Hermes Session ID as a manual external
 association within the selected Workspace. It stores the source with the ID
 and does not read the external harness's Session files.
