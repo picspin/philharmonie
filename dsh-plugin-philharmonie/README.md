@@ -49,17 +49,23 @@ Before booting, create an owner-controlled overlay `philharmonie.local.yml`:
 - id: philharmonie
   config:
     state: /absolute/path/outside-task/philharmonie-state
-    demo: true
 ```
 
 ```bash
 dsh --profile web --patch /absolute/path/philharmonie.local.yml --no-open
 ```
 
-The bundle's placeholder state path deliberately refuses activation until
-configured. For a real task, replace the complete config with `root` and `state`
-absolute paths (state must be outside the task root), omit `demo`, and optionally
-set `registry`, `python`, and `modelBindings`.
+With `state` configured, the Hall uses DSH's registered local Workspaces. Open
+from a Workspace's Session to use that root. The global Hall selects the only
+registered Workspace automatically or shows the picker when there are several.
+The state directory must sit outside the selected root. Each canonical root
+has independent Hall bindings, scores and journals. The browser sends a
+Workspace identity and the DSH host resolves the directory.
+
+Add `demo: true` for the packaged offline example, or use a fixed `root` for an
+existing single-root profile. Existing fixed-root and demo histories remain in
+the original state directory. Workspace mode creates a separate state namespace.
+You can also set `registry`, `python`, and `modelBindings`:
 
 ```yaml
 - id: philharmonie
@@ -132,3 +138,89 @@ those tool/runtime capabilities have not been silently merged or advertised here
 DSH profile and exercises the real authenticated panel and nonblank-Session
 header flow. Artifacts include `dsh-session-header.png` and
 `dsh-session-restored.png` alongside desktop/mobile panel screenshots.
+
+
+## Event instrumentation / 事件音效
+
+The Hall has an opt-in Web Audio sound desk in both standalone and DSH views.
+Every newly opened view starts muted; only volume is saved locally. Enable it
+with the visible button, choose a volume, and use “试听”. Audio is synthesized
+locally with short motifs; no sound files, permissions, model tokens, network
+requests, or background music are required. Coding uses triangle-wave tones;
+AI4Science uses sine-wave tones. This is synthetic instrumentation, not sampled
+acoustic instruments. Sound never changes a verdict or controls execution.
+
+| Event | Motif |
+| --- | --- |
+| Start / resume | Rising entry |
+| Compile ready / hook pass | Two short high notes |
+| Unresolved route / hook blocked / reconciliation | Low semitone warning |
+| Loop keep / discard / crash | Rising triad / soft descent / low tension |
+| Completed / failed / cancelled / paused | Cadence / low descent / falling pair / repeated pair |
+| Save or bind a task | Single confirmation note |
+| Step completed | Optional short note; disabled by default |
+
+A poll burst plays its highest-priority cue; rapid lower-priority cues are
+coalesced. History selection and repeat polls are silent. Hidden views consume
+events silently and stop pending notes, so returning does not replay a backlog.
+Unsupported or suspended audio leaves all visual controls working.
+
+Hook adapters can append `{type: "hook_result", outcome: "pass" | "fail" |
+"blocked"}` to an observed event stream. A frontend integration can instead
+announce an already-decided outcome in the Hall document:
+
+```js
+document.dispatchEvent(new CustomEvent('philharmonie:cue', {
+  detail: { cue: 'hook_pass' } // or hook_block, failure
+}));
+```
+
+This document-local channel accepts only the predefined motif names; it does
+not execute a hook or load URLs. Existing CLI-only hooks are not automatically
+streamed into the Hall: their adapter must publish the outcome. Visual status
+remains the authoritative, accessible feedback.
+
+
+## Live run graph and Snare
+
+The run graph displays the saved plan for the selected run. It marks active
+steps, keeps parallel steps visible together, and shows failed attempts and Bach
+variation decisions in the run timeline. The Session header summarizes the
+current chapter. The Hall restores a selected run for each task in the current
+browser tab while that run remains available.
+
+Set the optional `verify_rung` on a movement to `lint`, `unit`, `e2e`, or
+`security`. Snare displays coverage from the task root's `AGENTS.md` separately
+from the pass and failure counts recorded for marked movements. The score's
+existing command and runner controls govern execution. Unmarked movements still
+appear in the timeline. Sound cues follow the same recorded verification results.
+
+If a worker receipt is uncertain, inspect the addresses and receipt evidence in
+the graph. Resume can consume a valid receipt. If the worker has stopped and no
+receipt is available, use the existing CLI reconciliation procedure in the
+[runner guide](../references/composite-runner.md). Finish or recover runs with
+their original runtime before upgrading when its fingerprint differs. Historical
+logs remain readable and incomplete evidence is shown as unknown.
+
+
+## Task templates
+
+Choose a task template, then click **新曲谱**. Feature development follows a
+string quartet with a contract, implementation, independent counterpoint review
+and acceptance. Hotfixes start from a reproducer and include rollback review.
+Research templates provide different chapters and architecture choices for
+general exploration, materials benchmarks, physics benchmarks and clinical
+literature evidence. Each chapter records a named Markdown artifact below
+`.philharmonie/<task-id>/` for the next chapter. The two exploration reviews
+produce separately named reports before the concluding movement. The Bach
+metrics template remains available independently.
+
+Deployment and architecture choices become context for the Hall adapters. They
+do not provision infrastructure. Before running an agent draft, configure the
+model registry and set the protected files, write manifests and verification
+commands for the specific repository. The defaults assume a `SPEC.md` contract.
+
+The synthetic spring benchmark exercises a fixed local mechanism, a proposed
+intervention, an independent recorded measurement, and a Snare gate before the
+conclusion. Import the provided score into a registered Workspace to inspect
+the resulting plan, evidence and decision in the Hall. See [the example](../examples/causal-spring/README.md).

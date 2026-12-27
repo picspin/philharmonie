@@ -1,6 +1,10 @@
-const sessionId=new URL(location.href).searchParams.get('sessionId')||null;
+const params=new URL(location.href).searchParams;
+const sessionId=params.get('sessionId')||null;
+let workspaceId=params.get('workspaceId')||null;
 globalThis.philharmonieTransport=async(path,body)=>{
-  const response=await fetch(new URL('request',import.meta.url),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({method:body?'POST':'GET',path,body,sessionId})});
-  const data=await response.json();if(!response.ok)throw Error(data.error||`HTTP ${response.status}`);return data;
+  const response=await fetch(new URL('request',import.meta.url),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({method:body?'POST':'GET',path,body,sessionId,workspaceId})});
+  const data=await response.json();if(!response.ok)throw Error(data.error||`HTTP ${response.status}`);
+  if(path==='config'&&data.workspaces)workspaceId=data.workspaceId||null;
+  return data;
 };
 await import('./app.mjs');

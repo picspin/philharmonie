@@ -99,6 +99,41 @@ class WorkbenchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'terminal'):
             self.app.control(identity,'resume')
 
+    def test_synthetic_causal_check_holds_conclusion_on_incompatible_evidence(self):
+        case = module.REPO / 'examples/causal-spring'
+        program = module.read_json(case / 'program.json')
+        for filename in ('study.py', 'reading.json'):
+            shutil.copyfile(case / filename, self.root / filename)
+        success = self.wait_run(self.app.start(program)['id'])
+        self.assertEqual(success['status'], 'completed')
+        evidence = module.read_json(self.root / 'evidence.json')
+        self.assertEqual((evidence['force'], evidence['supported']), (3, 'nonlinear'))
+        (self.root / 'reading.json').write_text('{"force":3,"displacement":2.2}')
+        refused = self.wait_run(self.app.start(program)['id'])
+        self.assertEqual(refused['status'], 'failed')
+        self.assertFalse((self.root / 'conclusion.md').exists())
+        self.assertFalse((self.root / 'evidence.json').exists())
+        self.assertTrue(any(step.get('rung') == 'unit' and step['status'] == 'failed'
+                            for step in refused['progress']['timeline']))
+
+    def test_synthetic_causal_check_invalidates_stale_conclusion_on_new_run(self):
+        case = module.REPO / 'examples/causal-spring'
+        program = module.read_json(case / 'program.json')
+        for filename in ('study.py', 'reading.json'):
+            shutil.copyfile(case / filename, self.root / filename)
+        first = self.wait_run(self.app.start(program)['id'])
+        self.assertEqual(first['status'], 'completed')
+        self.assertTrue((self.root / 'conclusion.md').exists())
+        (self.root / 'reading.json').write_text('{"force":3,"displacement":2.2}')
+        second = self.wait_run(self.app.start(program)['id'])
+        self.assertEqual(second['status'], 'failed')
+        self.assertFalse((self.root / 'conclusion.md').exists())
+        self.assertFalse((self.root / 'evidence.json').exists())
+        (self.root / 'reading.json').write_text('{"force":3,"displacement":1.5}')
+        third = self.wait_run(self.app.start(program)['id'])
+        self.assertEqual(third['status'], 'completed')
+        self.assertIn('linear', (self.root / 'conclusion.md').read_text())
+
     def test_missing_ground_cleans_partial_run(self):
         (self.root/'SPEC.py').unlink()
         with self.assertRaises(ValueError):

@@ -21,6 +21,9 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "preset": {
+              "enum": ["feature", "hotfix", "exploration", "materials", "physics", "clinical_evidence"]
+            },
             "deployment": {
               "type": "string",
               "pattern": "\\S"
@@ -281,6 +284,9 @@
             "id": {
               "type": "string",
               "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}$"
+            },
+            "verify_rung": {
+              "enum": ["lint", "unit", "e2e", "security"]
             },
             "chair": {
               "type": "string",
