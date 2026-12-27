@@ -1,17 +1,18 @@
 import {spawn} from 'node:child_process';
-import {readFile} from 'node:fs/promises';
+import {mkdir, readFile, realpath} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-import {isAbsolute} from 'node:path';
+import {isAbsolute, join, relative, sep} from 'node:path';
 
 export const name='philharmonie';
-export const inject=['connection','llm'];
+export const inject=['connection','llm','workspaceRegistry'];
 export const PREFIX='/api/philharmonie/';
 const root=new URL('../',import.meta.url);
 const sessionPattern=/^[A-Za-z0-9_-]{1,160}$/;
 export function validateConfig(config) {
   if(config?.state?.startsWith('/REPLACE/'))throw Error('set an absolute Philharmonie state directory in the profile configuration');
   if(!config||!isAbsolute(config.state||''))throw Error('Philharmonie requires an absolute state directory');
-  if(Boolean(config.root)===Boolean(config.demo))throw Error('choose exactly one of root or demo');
+  if(config.root&&config.demo)throw Error('choose either a fixed root or demo');
   if(config.root&&!isAbsolute(config.root))throw Error('root must be absolute');
   if(config.registry&&!isAbsolute(config.registry))throw Error('registry must be absolute');
   if(config.python!==undefined&&typeof config.python!=='string')throw Error('python must be a command/path');
@@ -54,20 +55,28 @@ export async function availableModels(llm,config) {
   return [...enabled];
 }
 export function validateRequest(body) {
-  if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(x=>!['method','path','body','sessionId'].includes(x)))throw Error('invalid request fields');
-  if(body.sessionId!=null&&!sessionPattern.test(body.sessionId))throw Error('invalid Session id');
+  if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(x=>!['method','path','body','sessionId','workspaceId'].includes(x)))throw Error('invalid request fields');
+  if(body.workspaceId!=null&&(typeof body.workspaceId!=='string'||!sessionPattern.test(body.workspaceId)))throw Error('invalid Workspace id');
+  if(body.sessionId!=null&&(typeof body.sessionId!=='string'||!sessionPattern.test(body.sessionId)))throw Error('invalid Session id');
   if(!['GET','POST'].includes(body.method)||typeof body.path!=='string'||!(/^(config|session|example|scores|runs|compile|binding|runs\/[a-f0-9]{32})$/).test(body.path))throw Error('unsupported route');
   if(body.body!=null&&(typeof body.body!=='object'||Array.isArray(body.body)))throw Error('invalid body');
   return body;
 }
-export function createHandler(config,{llm,bridge}) {
+export function createHandler(config,{llm,bridge,workspaces}) {
   return async request=>{
     try{
       if(!(request.headers.get('content-type')||'').startsWith('application/json'))return Response.json({error:'JSON required'},{status:415});
       const raw=await request.text();if(raw.length>1024*1024)return Response.json({error:'request too large'},{status:413});
       const body=validateRequest(JSON.parse(raw));
-      await bridge.ready;
-      const value=await bridge.call({...body,available:await availableModels(llm,config)});
+      const scope=workspaces?await workspaces.resolve(body):{bridge};
+      if(!scope.bridge){
+        if(body.method==='GET'&&body.path==='config')return Response.json({embedded:true,workspaceRequired:true,workspaces:scope.options});
+        if(body.method==='GET'&&body.path==='session')return Response.json({binding:null,run:null});
+        throw Error('Select a registered DSH Workspace first');
+      }
+      await scope.bridge.ready;
+      const value=await scope.bridge.call({...body,available:await availableModels(llm,config)});
+      if(body.method==='GET'&&body.path==='config'&&workspaces)Object.assign(value,{workspaceId:scope.id,workspaces:scope.options});
       return Response.json(value,{headers:{'Cache-Control':'no-store'}});
     }catch(error){return Response.json({error:error.message},{status:400,headers:{'Cache-Control':'no-store'}});}
   };
@@ -76,11 +85,51 @@ export async function frameHtml() {
   let html=await readFile(new URL('concert-hall/web/index.html',root),'utf8');
   return html.replace('class="wordmark" href="/"','class="wordmark" href="#top"').replace('content="__TOKEN__"','content="host-owner-auth"').replace('href="/styles.css"','href="styles.css"').replace('src="/app.mjs"','src="frame.mjs"');
 }
+export function workspaceBridges(config, registry, createBridge = settings => new PythonBridge(settings)) {
+  const bridges = new Map();
+  let disposed = false;
+  return {
+    async resolve({sessionId,workspaceId,method,path}) {
+      const entries = registry.list();
+      const member = sessionId ? entries.find(workspace => workspace.sessionIds.includes(sessionId)) : null;
+      const eligible = sessionId ? (member ? [member] : []) : entries;
+      const options = eligible.map(workspace => ({id:workspace.id,label:workspace.title || workspace.path}));
+      const selected = workspaceId ? eligible.find(workspace => workspace.id===workspaceId) : (eligible.length===1 ? eligible[0] : null);
+      if(workspaceId&&!selected&&!(method==='GET'&&path==='config'))throw Error('Workspace is unavailable for this view');
+      if(!selected)return {options};
+      const root = await realpath(selected.path);
+      const state = await realpath(config.state);
+      const relation = relative(root,state);
+      if(!relation||(!isAbsolute(relation)&&relation!=='..'&&!relation.startsWith('..'+sep)))throw Error('Philharmonie state must be outside the Workspace');
+      if(disposed)throw Error('Philharmonie unloaded');
+      let bridge = bridges.get(root);
+      if(!bridge){
+        const key = createHash('sha256').update(root).digest('hex');
+        bridge = createBridge({...config,root,state:join(state,'workspaces',key)});
+        bridges.set(root,bridge);
+        bridge.ready.catch(()=>{
+          if(bridges.get(root)===bridge)bridges.delete(root);
+          bridge.dispose();
+        });
+      }
+      return {id:selected.id,options,bridge};
+    },
+    dispose(){disposed=true;for(const bridge of bridges.values())bridge.dispose();bridges.clear();}
+  };
+}
 export async function apply(ctx,input) {
-  const config=validateConfig(input),bridge=new PythonBridge(config);
-  ctx.effect(()=>()=>bridge.dispose(),'philharmonie: Python bridge');
-  await bridge.ready;
-  const handler=createHandler(config,{llm:ctx.llm,bridge});
+  const config=validateConfig(input);
+  let bridge, workspaces;
+  if(config.root||config.demo){
+    bridge=new PythonBridge(config);
+    ctx.effect(()=>()=>bridge.dispose(),'philharmonie: Python bridge');
+    await bridge.ready;
+  }else{
+    await mkdir(config.state,{recursive:true,mode:0o700});
+    workspaces=workspaceBridges(config,ctx.workspaceRegistry);
+    ctx.effect(()=>()=>workspaces.dispose(),'philharmonie: Workspace bridges');
+  }
+  const handler=createHandler(config,{llm:ctx.llm,bridge,workspaces});
   const routes=[['request',['POST'],handler],['frame',['GET'],async()=>new Response(await frameHtml(),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}})]];
   for(const file of ['styles.css','app.mjs','composer.mjs','sound.mjs'])routes.push([file,['GET'],async()=>new Response(await readFile(new URL('concert-hall/web/'+file,root)),{headers:{'Content-Type':file.endsWith('.css')?'text/css':'text/javascript','Cache-Control':'no-store'}})]);
   routes.push(['frame.mjs',['GET'],async()=>new Response(await readFile(new URL('./frame.mjs',import.meta.url)),{headers:{'Content-Type':'text/javascript','Cache-Control':'no-store'}})]);
